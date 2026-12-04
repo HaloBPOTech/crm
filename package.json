@@ -1,27 +1,13 @@
 {
-  "name": "your-cmr",
-  "version": "0.1.0",
+  "name": "yourcmr",
+  "version": "0.0.1",
   "private": true,
+  "packageManager": "pnpm@10.10.0",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
-  },
-  "dependencies": {
-    "next": "16.5.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1"
-  },
-  "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "eslint": "^10",
-    "eslint-config-next": "16.5.0",
-    "tailwindcss": "4.3.3",
-    "typescript": "^5"
-  },
-  "packageManager": "pnpm@10.10.0"
+    "dev": "pnpm --filter @yourcmr/web dev",
+    "dev:web": "pnpm --filter @yourcmr/web dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck"
+  }
 }

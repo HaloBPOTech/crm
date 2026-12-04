@@ -1,0 +1,17 @@
+{
+  "name": "@yourcmr/db",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc --pretty false --noEmit",
+    "lint": "tsc --pretty false --noEmit",
+    "typecheck": "tsc --pretty false --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5"
+  }
+}
