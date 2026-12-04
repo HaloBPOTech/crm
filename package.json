@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "pnpm --filter @yourcmr/web dev",
     "dev:web": "pnpm --filter @yourcmr/web dev",
+    "dev:mobile": "pnpm --filter @yourcmr/mobile dev",
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck"

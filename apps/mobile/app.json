@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Solar Exit",
+    "slug": "solar-exit",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "light",
+    "scheme": "solarexit",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.halobpo.solarexit",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.halobpo.solarexit"
+    }
+  }
+}

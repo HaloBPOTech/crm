@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { GripVertical, Wrench, X } from "lucide-react"
 import { LogInAs } from "@/components/log-in-as"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { cn } from "@/lib/utils"
 import { ROLE_LABELS } from "@/lib/crm"
 import { toolLabel } from "@/lib/tool-belt"
@@ -136,6 +137,7 @@ export function ToolBelt({
               <p className="font-medium">Tool belt</p>
               <p className="truncate text-xs text-muted-foreground">{beltName}</p>
             </div>
+            <ThemeToggle iconOnly />
             <button
               type="button"
               aria-label="Close tool belt"
