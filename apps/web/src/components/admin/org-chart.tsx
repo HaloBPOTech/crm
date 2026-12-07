@@ -12,8 +12,9 @@ import {
   type NodeProps,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
-import { useTheme } from "next-themes"
+import { useTheme } from "@/components/theme-provider"
 import { ChoiceSelect } from "@/components/choice-select"
+import { InfoNote } from "@/components/info-note"
 
 type Person = {
   id: string
@@ -157,8 +158,10 @@ export function OrgChart({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Org chart</h1>
-          <p className="text-sm text-muted-foreground">{description}</p>
+          <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+            Org chart
+            {description ? <InfoNote>{description}</InfoNote> : null}
+          </h1>
         </div>
         {!lockedVerticalId && verticals.length > 0 ? (
           <div className="w-full sm:w-56">

@@ -1,7 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
-import { randomBytes } from "crypto"
+import { randomInt } from "crypto"
 import { getProfile, isManager } from "@/lib/auth"
 import {
   appUrl,
@@ -10,7 +10,8 @@ import {
   slugify,
 } from "@/lib/crm"
 import type { FieldType, Json, UserRole } from "@/lib/database.types"
-import { createAdminClient, serviceRoleMissingMessage } from "@/lib/supabase/admin"
+import type { MediaKind } from "@/lib/media"
+import { createAdminClient, secretKeyMissingMessage } from "@/lib/supabase/admin"
 import { createClient } from "@/lib/supabase/server"
 
 async function requireManager() {
@@ -19,6 +20,26 @@ async function requireManager() {
     return { profile: null, error: "You cannot change these settings." }
   }
   return { profile, error: null }
+}
+
+export async function updateVerticalBrand(verticalId: string, brandName: string) {
+  const { profile, error } = await requireManager()
+  if (!profile) return { ok: false as const, error }
+
+  const trimmed = brandName.trim().slice(0, 80)
+  const supabase = await createClient()
+  const { error: updateError } = await supabase
+    .from("verticals")
+    .update({ brand_name: trimmed || null })
+    .eq("id", verticalId)
+    .eq("organization_id", profile.organization_id)
+  if (updateError) return { ok: false as const, error: explainError(updateError.message) }
+
+  revalidatePath("/configuration")
+  revalidatePath(`/admin/verticals/${verticalId}`)
+  revalidatePath("/", "layout")
+  revalidatePath("/account", "layout")
+  return { ok: true as const }
 }
 
 export async function createVertical(name: string) {
@@ -523,6 +544,9 @@ export async function addDocumentType(verticalId: string, label: string) {
     label: trimmed,
     position: count ?? 0,
     required: false,
+    min_count: 0,
+    max_count: null,
+    media_kind: "any",
   })
   if (insertError) {
     return { ok: false as const, error: explainError(insertError.message) }
@@ -534,16 +558,52 @@ export async function addDocumentType(verticalId: string, label: string) {
 export async function updateDocumentType(
   id: string,
   verticalId: string,
-  patch: { label?: string; required?: boolean },
+  patch: {
+    label?: string
+    required?: boolean
+    min_count?: number
+    max_count?: number | null
+    media_kind?: MediaKind
+  },
 ) {
   const { profile, error } = await requireManager()
   if (!profile) return { ok: false as const, error }
   const supabase = await createClient()
+  const { data: current } = await supabase
+    .from("document_types")
+    .select("min_count, max_count")
+    .eq("id", id)
+    .maybeSingle()
+  if (!current) return { ok: false as const, error: "That document was not found." }
+
+  const min = patch.min_count ?? current.min_count
+  const max = patch.max_count !== undefined ? patch.max_count : current.max_count
+  if (!Number.isInteger(min) || min < 0) {
+    return { ok: false as const, error: "The minimum has to be zero or more." }
+  }
+  if (max !== null && (!Number.isInteger(max) || max < 1)) {
+    return { ok: false as const, error: "The maximum has to be at least 1." }
+  }
+  if (max !== null && max < min) {
+    return { ok: false as const, error: "The maximum cannot be lower than the minimum." }
+  }
+  if (
+    patch.media_kind !== undefined &&
+    patch.media_kind !== "any" &&
+    patch.media_kind !== "photo" &&
+    patch.media_kind !== "video"
+  ) {
+    return { ok: false as const, error: "Choose photos, videos, or anything." }
+  }
+
   const { error: updateError } = await supabase
     .from("document_types")
     .update({
       ...(patch.label !== undefined ? { label: patch.label.trim() } : {}),
       ...(patch.required !== undefined ? { required: patch.required } : {}),
+      ...(patch.min_count !== undefined ? { min_count: min } : {}),
+      ...(patch.max_count !== undefined ? { max_count: max } : {}),
+      ...(patch.media_kind !== undefined ? { media_kind: patch.media_kind } : {}),
     })
     .eq("id", id)
   if (updateError) {
@@ -670,7 +730,7 @@ export async function saveTeamMember(input: {
 
   if (!userId) {
     const admin = createAdminClient()
-    if (!admin) return { ok: false as const, error: serviceRoleMissingMessage() }
+    if (!admin) return { ok: false as const, error: secretKeyMissingMessage() }
     if (!input.password || input.password.length < 8) {
       return { ok: false as const, error: "Use a password of at least 8 characters." }
     }
@@ -702,7 +762,7 @@ export async function saveTeamMember(input: {
   } else {
     if (input.password) {
       const admin = createAdminClient()
-      if (!admin) return { ok: false as const, error: serviceRoleMissingMessage() }
+      if (!admin) return { ok: false as const, error: secretKeyMissingMessage() }
       if (input.password.length < 8) {
         return { ok: false as const, error: "Use a password of at least 8 characters." }
       }
@@ -779,55 +839,124 @@ export async function deleteTeamMember(id: string) {
   return { ok: true as const }
 }
 
-export async function createUploadLink(accountId: string, recipientEmail: string) {
-  const profile = await getProfile()
-  if (!profile) return { ok: false as const, error: "Sign in first." }
+const UPLOAD_LINK_EXPIRES_AT = "2099-12-31T23:59:59.999Z"
+const UPLOAD_TOKEN_ALPHABET = "abcdefghijkmnopqrstuvwxyz23456789"
 
+function uploadToken() {
+  let token = ""
+  for (let i = 0; i < 8; i++) {
+    token += UPLOAD_TOKEN_ALPHABET[randomInt(UPLOAD_TOKEN_ALPHABET.length)]
+  }
+  return token
+}
+
+async function insertUploadSession(
+  account: { id: string; organization_id: string },
+  profileId: string,
+  email: string | null,
+) {
+  const supabase = await createClient()
+  let lastMessage = "Could not create an upload link."
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const token = uploadToken()
+    const { error } = await supabase.from("upload_sessions").insert({
+      organization_id: account.organization_id,
+      account_id: account.id,
+      token,
+      recipient_email: email,
+      expires_at: UPLOAD_LINK_EXPIRES_AT,
+      created_by: profileId,
+    })
+    if (!error) return { ok: true as const, token }
+    lastMessage = error.message
+    if (error.code !== "23505") break
+  }
+  return { ok: false as const, error: explainError(lastMessage) }
+}
+
+async function loadLinkAccount(accountId: string) {
+  const profile = await getProfile()
+  if (!profile) return { profile: null, account: null, error: "Sign in first." }
   const supabase = await createClient()
   const { data: account } = await supabase
     .from("accounts")
     .select("id, organization_id, full_name")
     .eq("id", accountId)
     .maybeSingle()
-  if (!account) return { ok: false as const, error: "Account not found." }
+  if (!account) return { profile: null, account: null, error: "Account not found." }
+  return { profile, account, error: null }
+}
 
-  const token = randomBytes(24).toString("hex")
-  const expires = new Date()
-  expires.setDate(expires.getDate() + 30)
-  const email = recipientEmail.trim().toLowerCase()
+function uploadUrl(token: string) {
+  return `${appUrl()}/upload/${token}`
+}
 
-  const { error } = await supabase.from("upload_sessions").insert({
-    organization_id: account.organization_id,
-    account_id: account.id,
-    token,
-    recipient_email: email || null,
-    expires_at: expires.toISOString(),
-    created_by: profile.id,
+async function sendUploadEmail(email: string, accountName: string, url: string) {
+  if (!process.env.RESEND_API_KEY) {
+    return {
+      emailed: false,
+      emailError: "Email is not set up yet. Copy the link instead.",
+    }
+  }
+  const { Resend } = await import("resend")
+  const resend = new Resend(process.env.RESEND_API_KEY)
+  const { error: sendError } = await resend.emails.send({
+    from: process.env.RESEND_FROM_EMAIL || "Solar Exit <onboarding@resend.dev>",
+    to: email,
+    subject: "Upload photos and files",
+    text: `Upload photos and files for ${accountName || "your account"} here:\n\n${url}\n\nThis link does not expire.`,
   })
-  if (error) return { ok: false as const, error: explainError(error.message) }
-
-  const url = `${appUrl()}/upload/${token}`
-  let emailed = false
-  let emailError: string | null = null
-
-  if (email && process.env.RESEND_API_KEY) {
-    const { Resend } = await import("resend")
-    const resend = new Resend(process.env.RESEND_API_KEY)
-    const { error: sendError } = await resend.emails.send({
-      from: process.env.RESEND_FROM_EMAIL || "Solar Exit <onboarding@resend.dev>",
-      to: email,
-      subject: "Upload your documents",
-      text: `Upload the documents for ${account.full_name || "your account"} here:\n\n${url}\n\nThis link expires in 30 days.`,
-    })
-    emailed = !sendError
-    emailError = sendError?.message ?? null
-  }
-
-  revalidatePath(`/accounts/${accountId}`)
   return {
-    ok: true as const,
-    data: { url, emailed, emailError },
+    emailed: !sendError,
+    emailError: sendError?.message ?? null,
   }
+}
+
+export async function ensureUploadLink(accountId: string) {
+  const { profile, account, error } = await loadLinkAccount(accountId)
+  if (!profile || !account) return { ok: false as const, error }
+
+  const supabase = await createClient()
+  const { data: existing } = await supabase
+    .from("upload_sessions")
+    .select("token, expires_at")
+    .eq("account_id", accountId)
+    .order("created_at", { ascending: false })
+  const live = (existing ?? []).find(
+    (row) => new Date(row.expires_at).getTime() > Date.now(),
+  )
+  if (live) return { ok: true as const, data: { url: uploadUrl(live.token) } }
+
+  const created = await insertUploadSession(account, profile.id, null)
+  if (!created.ok) return created
+  revalidatePath(`/accounts/${accountId}`)
+  return { ok: true as const, data: { url: uploadUrl(created.token) } }
+}
+
+export async function createUploadLink(accountId: string) {
+  const { profile, account, error } = await loadLinkAccount(accountId)
+  if (!profile || !account) return { ok: false as const, error }
+
+  const created = await insertUploadSession(account, profile.id, null)
+  if (!created.ok) return created
+  revalidatePath(`/accounts/${accountId}`)
+  return { ok: true as const, data: { url: uploadUrl(created.token) } }
+}
+
+export async function emailUploadLink(accountId: string, recipientEmail: string) {
+  const { profile, account, error } = await loadLinkAccount(accountId)
+  if (!profile || !account) return { ok: false as const, error }
+  const email = recipientEmail.trim().toLowerCase()
+  if (!email) return { ok: false as const, error: "Enter an email address." }
+
+  const ensured = await ensureUploadLink(accountId)
+  if (!ensured.ok) return ensured
+  const sent = await sendUploadEmail(
+    email,
+    account.full_name,
+    ensured.data.url,
+  )
+  return { ok: true as const, data: { url: ensured.data.url, ...sent } }
 }
 
 function cleanHex(value: string) {

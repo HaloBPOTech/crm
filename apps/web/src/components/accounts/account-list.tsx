@@ -11,11 +11,12 @@ import {
   type LegacyColumnDef,
 } from "@tanstack/react-table/legacy"
 import { useMemo, useState } from "react"
-import { Trash2 } from "lucide-react"
+import { ArrowUpRight, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { deleteAccount, listAccounts, startDraft } from "@/app/actions/accounts"
 import { ChoiceSelect } from "@/components/choice-select"
-import { Button } from "@/components/ui/button"
+import { InfoNote } from "@/components/info-note"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -101,12 +102,7 @@ export function AccountList({
         accessorKey: "full_name",
         header: "Name",
         cell: ({ row }) => (
-          <Link
-            href={`/accounts/${row.original.id}`}
-            className="font-medium underline-offset-4 hover:underline"
-          >
-            {row.original.full_name || "Untitled account"}
-          </Link>
+          <span className="font-medium">{row.original.full_name || "Untitled account"}</span>
         ),
       },
       { accessorKey: "phone", header: "Phone" },
@@ -134,25 +130,32 @@ export function AccountList({
             addSuffix: true,
           }),
       },
-      ...(canEdit
-        ? [
-            {
-              id: "delete",
-              header: "",
-              cell: ({ row }: { row: { original: AccountRow } }) => (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Delete ${row.original.full_name || "account"}`}
-                  onClick={() => setPendingDelete(row.original)}
-                >
-                  <Trash2 />
-                </Button>
-              ),
-            } satisfies LegacyColumnDef<AccountRow>,
-          ]
-        : []),
+      {
+        id: "actions",
+        header: "",
+        cell: ({ row }) => (
+          <div className="flex justify-end">
+            <Link
+              href={`/accounts/${row.original.id}`}
+              aria-label={`Open ${row.original.full_name || "account"}`}
+              className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+            >
+              <ArrowUpRight />
+            </Link>
+            {canEdit ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Delete ${row.original.full_name || "account"}`}
+                onClick={() => setPendingDelete(row.original)}
+              >
+                <Trash2 />
+              </Button>
+            ) : null}
+          </div>
+        ),
+      },
     ],
     [canEdit, personName, statusName],
   )
@@ -196,10 +199,10 @@ export function AccountList({
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Accounts</h1>
-          <p className="text-sm text-muted-foreground">
-            Start a draft with the basics, then confirm it to open the full account.
-          </p>
+          <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+            Accounts
+            <InfoNote>Start a draft with the basics, then confirm it to open the full account.</InfoNote>
+          </h1>
         </div>
         {canEdit ? (
           <Button onClick={onCreate} disabled={creating}>

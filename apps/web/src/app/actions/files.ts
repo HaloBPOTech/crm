@@ -4,7 +4,12 @@ import { revalidatePath } from "next/cache"
 import { randomUUID } from "crypto"
 import { canEditSales, getProfile } from "@/lib/auth"
 import { explainError } from "@/lib/crm"
-import { createAdminClient, serviceRoleMissingMessage } from "@/lib/supabase/admin"
+import {
+  asMediaKind,
+  fileMatchesKind,
+  mediaKindLabel,
+} from "@/lib/media"
+import { createAdminClient, secretKeyMissingMessage } from "@/lib/supabase/admin"
 import { createClient } from "@/lib/supabase/server"
 
 function safeName(name: string) {
@@ -14,12 +19,18 @@ function safeName(name: string) {
 
 export async function uploadAccountFile(formData: FormData) {
   const profile = await getProfile()
+  const purpose = formData.get("purpose") === "signature" ? "signature" : "media"
   if (!profile || !canEditSales(profile.role)) {
-    return { ok: false as const, error: "You cannot add documents." }
+    return {
+      ok: false as const,
+      error:
+        purpose === "signature"
+          ? "You cannot add signed documents."
+          : "You cannot add media.",
+    }
   }
 
   const accountId = String(formData.get("accountId") || "")
-  const documentTypeId = String(formData.get("documentTypeId") || "") || null
   const file = formData.get("file")
   if (!(file instanceof File) || file.size === 0) {
     return { ok: false as const, error: "Choose a file." }
@@ -49,18 +60,116 @@ export async function uploadAccountFile(formData: FormData) {
   const { error } = await supabase.from("files").insert({
     organization_id: account.organization_id,
     account_id: account.id,
-    document_type_id: documentTypeId,
+    document_type_id: null,
     storage_path: path,
     file_name: file.name,
     mime_type: file.type || null,
     size_bytes: file.size,
     uploaded_by: profile.id,
+    purpose,
   })
   if (error) {
     await supabase.storage.from("account-files").remove([path])
     return { ok: false as const, error: explainError(error.message) }
   }
 
+  revalidatePath(`/accounts/${accountId}`)
+  return { ok: true as const }
+}
+
+export async function assignMedia(
+  accountId: string,
+  fileId: string,
+  documentTypeId: string,
+) {
+  const profile = await getProfile()
+  if (!profile || !canEditSales(profile.role)) {
+    return { ok: false as const, error: "You cannot assign media." }
+  }
+
+  const supabase = await createClient()
+  const [{ data: file }, { data: defined }] = await Promise.all([
+    supabase
+      .from("files")
+      .select("id, mime_type, purpose, account_id")
+      .eq("id", fileId)
+      .maybeSingle(),
+    supabase
+      .from("document_types")
+      .select("id, label, media_kind, max_count")
+      .eq("id", documentTypeId)
+      .maybeSingle(),
+  ])
+  if (!file || file.account_id !== accountId || file.purpose !== "media") {
+    return { ok: false as const, error: "That file is not in this account's media." }
+  }
+  if (!defined) return { ok: false as const, error: "That document is not defined." }
+
+  const { data: already } = await supabase
+    .from("file_assignments")
+    .select("file_id")
+    .eq("file_id", fileId)
+    .eq("document_type_id", documentTypeId)
+    .maybeSingle()
+  if (already) return { ok: true as const }
+
+  const kind = asMediaKind(defined.media_kind)
+  if (!fileMatchesKind(file.mime_type, kind)) {
+    return {
+      ok: false as const,
+      error: `${defined.label} only accepts ${mediaKindLabel(kind).toLowerCase()}.`,
+    }
+  }
+
+  if (defined.max_count != null) {
+    const { data: accountFiles } = await supabase
+      .from("files")
+      .select("id")
+      .eq("account_id", accountId)
+    const ids = (accountFiles ?? []).map((row) => row.id)
+    const { count } = ids.length
+      ? await supabase
+          .from("file_assignments")
+          .select("file_id", { count: "exact", head: true })
+          .eq("document_type_id", documentTypeId)
+          .in("file_id", ids)
+      : { count: 0 }
+    if ((count ?? 0) >= defined.max_count) {
+      return {
+        ok: false as const,
+        error: `${defined.label} already has the maximum of ${defined.max_count}.`,
+      }
+    }
+  }
+
+  const { error } = await supabase.from("file_assignments").insert({
+    file_id: fileId,
+    document_type_id: documentTypeId,
+  })
+  if (error) {
+    if (error.code === "23505") return { ok: true as const }
+    return { ok: false as const, error: explainError(error.message) }
+  }
+  revalidatePath(`/accounts/${accountId}`)
+  return { ok: true as const }
+}
+
+export async function unassignMedia(
+  accountId: string,
+  fileId: string,
+  documentTypeId: string,
+) {
+  const profile = await getProfile()
+  if (!profile || !canEditSales(profile.role)) {
+    return { ok: false as const, error: "You cannot change media assignments." }
+  }
+  const supabase = await createClient()
+  const { error } = await supabase
+    .from("file_assignments")
+    .delete()
+    .eq("file_id", fileId)
+    .eq("document_type_id", documentTypeId)
+  if (error) return { ok: false as const, error: explainError(error.message) }
   revalidatePath(`/accounts/${accountId}`)
   return { ok: true as const }
 }
@@ -105,7 +214,6 @@ export async function fileDownloadUrl(fileId: string) {
 
 export async function uploadWithToken(formData: FormData) {
   const token = String(formData.get("token") || "")
-  const documentTypeId = String(formData.get("documentTypeId") || "") || null
   const file = formData.get("file")
   if (!(file instanceof File) || file.size === 0) {
     return { ok: false as const, error: "Choose a file." }
@@ -115,7 +223,7 @@ export async function uploadWithToken(formData: FormData) {
   }
 
   const admin = createAdminClient()
-  if (!admin) return { ok: false as const, error: serviceRoleMissingMessage() }
+  if (!admin) return { ok: false as const, error: secretKeyMissingMessage() }
 
   const { data: session } = await admin
     .from("upload_sessions")
@@ -140,12 +248,13 @@ export async function uploadWithToken(formData: FormData) {
   const { error } = await admin.from("files").insert({
     organization_id: session.organization_id,
     account_id: session.account_id,
-    document_type_id: documentTypeId,
+    document_type_id: null,
     storage_path: path,
     file_name: file.name,
     mime_type: file.type || null,
     size_bytes: file.size,
     uploaded_by: null,
+    purpose: "media",
   })
   if (error) {
     await admin.storage.from("account-files").remove([path])

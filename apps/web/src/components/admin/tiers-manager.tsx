@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { addTier, createVerticalColor, deleteTier, renameTier, reorderTiers, setTierColor } from "@/app/actions/admin"
 import { ColorField, type NamedColor } from "@/components/colors/color-field"
+import { InfoNote } from "@/components/info-note"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -58,12 +59,12 @@ export function TiersManager({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Sales tiers</h1>
-        <p className="max-w-xl text-sm text-muted-foreground">
-          The top row is the highest rank. Two rows is a manager and a rep.
-          Five rows is a deeper field team. People on a tier see their own
-          accounts and everyone below them.
-        </p>
+        <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+          Sales tiers
+          <InfoNote>
+            The top row is the highest rank. Two rows is a manager and a rep. Five rows is a deeper field team. People on a tier see their own accounts and everyone below them.
+          </InfoNote>
+        </h1>
       </div>
 
       <ol className="space-y-2">

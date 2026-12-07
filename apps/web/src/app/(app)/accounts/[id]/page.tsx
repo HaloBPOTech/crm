@@ -33,6 +33,12 @@ export default async function AccountPage({
       people={data.people}
       documentTypes={data.documentTypes}
       files={data.files}
+      assignments={data.assignments}
+      uploadLink={data.uploadLink}
+      signingTemplates={data.signingTemplates}
+      signatureRequests={data.signatureRequests}
+      charges={data.charges}
+      paymentMethods={data.paymentMethods}
     />
   )
 }

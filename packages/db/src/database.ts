@@ -82,6 +82,7 @@ export type Database = {
         organization_id: string
         name: string
         slug: string
+        brand_name: string | null
         settings: Json
         position: number
         created_at: string
@@ -127,6 +128,9 @@ export type Database = {
         label: string
         position: number
         required: boolean
+        min_count: number
+        max_count: number | null
+        media_kind: string
       }>
       account_drafts: Table<{
         id: string
@@ -148,6 +152,7 @@ export type Database = {
         phone: string
         email: string
         state: string
+        sign_in_email: string | null
         intake: Json
         created_by: string | null
         created_at: string
@@ -163,6 +168,14 @@ export type Database = {
         mime_type: string | null
         size_bytes: number | null
         uploaded_by: string | null
+        purpose: string
+        signature_request_id: string | null
+        external_document_id: string | null
+        created_at: string
+      }>
+      file_assignments: Table<{
+        file_id: string
+        document_type_id: string
         created_at: string
       }>
       tool_belt_items: Table<{
@@ -172,6 +185,102 @@ export type Database = {
         tool_key: string
         position: number
         created_at: string
+      }>
+      signing_connections: Table<{
+        id: string
+        organization_id: string
+        provider: string
+        name: string
+        credentials_ciphertext: string
+        enabled: boolean
+        created_at: string
+        updated_at: string
+      }>
+      law_firms: Table<{
+        id: string
+        organization_id: string
+        vertical_id: string
+        name: string
+        position: number
+        created_at: string
+      }>
+      signing_fields: Table<{
+        id: string
+        organization_id: string
+        vertical_id: string
+        name: string
+        position: number
+        created_at: string
+      }>
+      signing_templates: Table<{
+        id: string
+        organization_id: string
+        vertical_id: string
+        connection_id: string
+        law_firm_id: string | null
+        external_template_id: string
+        name: string
+        documents: Json
+        enabled: boolean
+        created_at: string
+        updated_at: string
+      }>
+      signature_requests: Table<{
+        id: string
+        organization_id: string
+        account_id: string
+        template_id: string | null
+        connection_id: string
+        provider: string
+        external_id: string | null
+        external_metadata: Json
+        signing_url: string | null
+        recipient_name: string
+        recipient_email: string
+        status: string
+        delivery_status: string
+        archive_status: string
+        template_snapshot: Json
+        supersedes_request_id: string | null
+        created_by: string | null
+        created_at: string
+        updated_at: string
+        sent_at: string | null
+        signed_at: string | null
+        archived_at: string | null
+        flushed_at: string | null
+        flush_note: string | null
+        last_checked_at: string | null
+        last_error: string | null
+      }>
+      payment_connections: Table<{
+        id: string
+        organization_id: string
+        name: string
+        credentials_ciphertext: string
+        enabled: boolean
+        client_methods: string
+        created_at: string
+        updated_at: string
+      }>
+      account_charges: Table<{
+        id: string
+        organization_id: string
+        account_id: string
+        label: string
+        amount_cents: number
+        currency: string
+        status: string
+        due_on: string
+        stripe_session_id: string | null
+        paid_via: string | null
+        paid_method: string | null
+        paid_note: string | null
+        released_at: string | null
+        paid_at: string | null
+        created_by: string | null
+        created_at: string
+        updated_at: string
       }>
       upload_sessions: Table<{
         id: string

@@ -1,107 +1,137 @@
 "use client"
 
 import { useState } from "react"
-import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { uploadWithToken } from "@/app/actions/files"
-import { ChoiceSelect } from "@/components/choice-select"
+import { InfoNote } from "@/components/info-note"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  countRule,
+  mediaKindLabel,
+  type DefinedMedia,
+} from "@/lib/media"
 
 export function PublicUpload({
   token,
   accountName,
-  documentTypes,
-  files,
+  brandName,
+  requests,
 }: {
   token: string
   accountName: string
-  documentTypes: { id: string; label: string; required: boolean }[]
-  files: { id: string; file_name: string; document_type_id: string | null }[]
+  brandName: string
+  requests: DefinedMedia[]
 }) {
-  const router = useRouter()
-  const [documentTypeId, setDocumentTypeId] = useState<string | null>(
-    documentTypes[0]?.id ?? null,
-  )
   const [pending, setPending] = useState(false)
-  const typeName = new Map(documentTypes.map((type) => [type.id, type.label]))
+  const [dragActive, setDragActive] = useState(false)
+  const [received, setReceived] = useState<string[]>([])
 
-  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    data.set("token", token)
-    if (documentTypeId) data.set("documentTypeId", documentTypeId)
+  async function uploadAll(list: File[]) {
+    if (list.length === 0) return
     setPending(true)
-    const result = await uploadWithToken(data)
-    setPending(false)
-    if (!result.ok) {
-      toast.error(result.error)
-      return
+    const added: string[] = []
+    for (const file of list) {
+      const data = new FormData()
+      data.set("token", token)
+      data.set("file", file)
+      const result = await uploadWithToken(data)
+      if (!result.ok) {
+        toast.error(`${file.name}: ${result.error}`)
+        break
+      }
+      added.push(file.name)
     }
-    event.currentTarget.reset()
-    toast.success("Uploaded")
-    router.refresh()
+    setPending(false)
+    if (added.length > 0) {
+      setReceived((current) => [...added, ...current])
+      toast.success(added.length === 1 ? "Uploaded" : `${added.length} files uploaded`)
+    }
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-4 py-10">
+    <main className="mx-auto flex min-h-screen max-w-lg flex-col px-4 py-10">
       <div className="mb-6 flex items-center justify-between">
-        <p className="text-sm font-semibold">yourCRM</p>
+        <p className="text-sm font-semibold">{brandName}</p>
         <ThemeToggle />
       </div>
-      <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-        Upload documents
+      <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+        Upload media
+        <InfoNote>{`These photos and files are added to ${accountName}.`}</InfoNote>
       </h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        These files are added to {accountName}.
-      </p>
 
-      <ul className="mt-6 space-y-2 text-sm">
-        {documentTypes.map((type) => (
-          <li key={type.id} className="flex justify-between gap-3">
-            <span>{type.label}</span>
-            <span className="text-muted-foreground">
-              {type.required ? "Needed" : "If you have it"}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {requests.length > 0 ? (
+        <ul className="mt-6 space-y-2 text-sm">
+          {requests.map((type) => (
+            <li key={type.id} className="flex justify-between gap-3">
+              <span>{type.label}</span>
+              <span className="text-right text-muted-foreground">
+                {mediaKindLabel(type.media_kind)} · {countRule(type)}
+                {type.required ? " · needed" : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
-      <form className="mt-6 space-y-4" onSubmit={onSubmit}>
+      <form
+        className="mt-6 space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const form = event.currentTarget
+          const picked = form.elements.namedItem("file")
+          const list =
+            picked instanceof HTMLInputElement && picked.files
+              ? Array.from(picked.files)
+              : []
+          void uploadAll(list).then(() => form.reset())
+        }}
+        onDragEnter={(event) => {
+          event.preventDefault()
+          setDragActive(true)
+        }}
+        onDragOver={(event) => {
+          event.preventDefault()
+          setDragActive(true)
+        }}
+        onDragLeave={(event) => {
+          event.preventDefault()
+          setDragActive(false)
+        }}
+        onDrop={(event) => {
+          event.preventDefault()
+          setDragActive(false)
+          void uploadAll(Array.from(event.dataTransfer.files))
+        }}
+      >
         <div className="space-y-2">
-          <Label>Document type</Label>
-          <ChoiceSelect
-            value={documentTypeId}
-            onChange={setDocumentTypeId}
-            placeholder="Type"
-            options={documentTypes.map((type) => ({
-              value: type.id,
-              label: type.label,
-            }))}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="public-file">File</Label>
-          <Input id="public-file" name="file" type="file" required className="h-10" />
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="public-file">Photos, videos, or files</Label>
+            <InfoNote>Drop files here, or choose them. Each file needs to be 50MB or smaller.</InfoNote>
+          </div>
+          <div
+            className={
+              dragActive
+                ? "rounded-xl border border-foreground bg-muted/50 p-4"
+                : "rounded-xl border border-dashed p-4"
+            }
+          >
+            <Input id="public-file" name="file" type="file" multiple className="h-10" />
+          </div>
         </div>
         <Button type="submit" className="w-full" disabled={pending}>
           {pending ? "Uploading…" : "Upload"}
         </Button>
       </form>
 
-      {files.length > 0 ? (
+      {received.length > 0 ? (
         <div className="mt-8">
-          <h2 className="text-sm font-medium">Already uploaded</h2>
+          <h2 className="text-sm font-medium">Uploaded just now</h2>
           <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-            {files.map((file) => (
-              <li key={file.id}>
-                {file.file_name}
-                {file.document_type_id
-                  ? ` · ${typeName.get(file.document_type_id) ?? ""}`
-                  : ""}
-              </li>
+            {received.map((name, index) => (
+              <li key={`${name}-${index}`}>{name}</li>
             ))}
           </ul>
         </div>

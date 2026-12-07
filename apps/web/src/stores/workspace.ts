@@ -27,6 +27,7 @@ type WorkspaceState = {
   setStatusFilter: (statusFilter: string | null) => void
   loadAccount: (account: AccountSnapshot) => void
   setField: (key: string, value: IntakeDraft[string]) => void
+  moveAnswer: (fromKey: string, toKey: string, value: IntakeDraft[string]) => void
   setStatusId: (statusId: string | null) => void
   setAssigneeId: (assigneeId: string | null) => void
   markSaving: () => void
@@ -67,6 +68,13 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
       dirty: true,
       saveState: "idle",
     })),
+  moveAnswer: (fromKey, toKey, value) =>
+    set((state) => {
+      if (fromKey === toKey) return state
+      const draft = { ...state.draft, [toKey]: value }
+      delete draft[fromKey]
+      return { draft, dirty: true, saveState: "idle" }
+    }),
   setStatusId: (statusId) => set({ statusId, dirty: true, saveState: "idle" }),
   setAssigneeId: (assigneeId) =>
     set({ assigneeId, dirty: true, saveState: "idle" }),

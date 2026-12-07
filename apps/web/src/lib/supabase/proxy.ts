@@ -32,10 +32,15 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser()
 
   const path = request.nextUrl.pathname
+  const isCustomerAccount = path === "/account" || path.startsWith("/account/")
   const isPublic =
     path.startsWith("/login") ||
+    isCustomerAccount ||
     path.startsWith("/setup") ||
-    path.startsWith("/upload")
+    path.startsWith("/upload") ||
+    path.startsWith("/sign/") ||
+    path.startsWith("/api/webhooks/") ||
+    path.startsWith("/api/signing/docusign/")
 
   if (!user && !isPublic) {
     const { data: needsSetup } = await supabase.rpc("needs_setup")

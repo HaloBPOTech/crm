@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { deleteTeamMember, saveTeamMember } from "@/app/actions/admin"
 import { ChoiceSelect } from "@/components/choice-select"
+import { InfoNote } from "@/components/info-note"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -153,15 +154,17 @@ export function TeamManager({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
-          <p className="max-w-xl text-sm text-muted-foreground">{lede}</p>
+          <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+            {heading}
+            <InfoNote>{lede}</InfoNote>
+          </h1>
         </div>
         <Button onClick={openCreate}>Add person</Button>
       </div>
 
       {!serviceRoleReady ? (
         <p className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
-          Creating logins needs SUPABASE_SERVICE_ROLE_KEY in the environment.
+          Creating logins needs SUPABASE_SECRET_KEY in the environment.
         </p>
       ) : null}
 

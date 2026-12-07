@@ -3,7 +3,7 @@ import type { Database } from "@/lib/database.types"
 import { supabaseUrl } from "@/lib/supabase/env"
 
 export function createAdminClient() {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!key) return null
 
   return createClient<Database>(supabaseUrl(), key, {
@@ -14,6 +14,6 @@ export function createAdminClient() {
   })
 }
 
-export function serviceRoleMissingMessage() {
-  return "Add SUPABASE_SERVICE_ROLE_KEY to create users and accept uploads from emailed links."
+export function secretKeyMissingMessage() {
+  return "Add SUPABASE_SECRET_KEY to create users and accept uploads from shared links."
 }

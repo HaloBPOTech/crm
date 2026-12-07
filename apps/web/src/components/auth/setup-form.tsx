@@ -5,13 +5,13 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { claimSuperAdmin } from "@/app/actions/auth"
 import { createClient } from "@/lib/supabase/client"
+import { InfoNote } from "@/components/info-note"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
@@ -72,11 +72,12 @@ export function SetupForm({ signedIn = false }: { signedIn?: boolean }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Create the owner login</CardTitle>
-        <CardDescription>
-          This first person is the super admin for Solar Exit. They can invite
-          the rest of the team after signing in.
-        </CardDescription>
+        <CardTitle className="flex items-center gap-1.5">
+          Create the owner login
+          <InfoNote>
+            This first person is the super admin for Solar Exit. They can invite the rest of the team after signing in.
+          </InfoNote>
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <form className="space-y-4" onSubmit={onSubmit}>

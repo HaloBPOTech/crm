@@ -17,18 +17,18 @@ import { isAdminArea } from "@/lib/nav"
 const workLinks = [
   { href: "/", label: "Home" },
   { href: "/accounts", label: "Accounts" },
-  { href: "/org-chart", label: "Org chart", sales: true },
-  { href: "/admin/tiers", label: "Sales tiers", manager: true },
   { href: "/admin/team", label: "Team", manager: true },
+  { href: "/org-chart", label: "Org chart" },
 ]
 
 const verticalAdminLinks = [
   { href: "/configuration", label: "Configuration" },
-  { href: "/org-chart", label: "Org chart" },
+  { href: "/admin/tiers", label: "Sales tiers" },
 ]
 
 const adminLinks = [
   { href: "/admin", label: "Verticals" },
+  { href: "/admin/integrations", label: "Integrations" },
   { href: "/admin/users", label: "Users" },
   { href: "/admin/users/chart", label: "Org chart" },
   { href: "/admin/reports", label: "Admin Reports" },
@@ -81,19 +81,20 @@ export function AppShell({
   fullName: string
   role: UserRole
   tools: { id: string; toolKey: string }[]
-  vertical: { id: string; name: string } | null
-  verticals: { id: string; name: string }[]
+  vertical: { id: string; name: string; brandName: string | null } | null
+  verticals: { id: string; name: string; brandName: string | null }[]
   canSwitch: boolean
   impersonation: { actorName: string; targetName: string } | null
 }) {
   const pathname = usePathname()
   const router = useRouter()
   const manager = role === "super_admin" || role === "admin"
+  const productName = role === "sales" ? vertical?.brandName?.trim() || "yourCRM" : "yourCRM"
   const inAdmin = manager && isAdminArea(pathname)
   const visible = inAdmin
     ? adminLinks
     : vertical
-      ? workLinks.filter((link) => (!link.manager || manager) && (!link.sales || role === "sales"))
+      ? workLinks.filter((link) => !link.manager || manager)
       : []
   const showVerticalAdmin = manager && Boolean(vertical) && !inAdmin
 
@@ -140,7 +141,7 @@ export function AppShell({
       ) : null}
       <aside className="flex min-h-0 flex-col overflow-y-auto border-b bg-background md:h-full md:border-r md:border-b-0">
         <div className="flex items-center gap-1 px-3 py-3">
-          <p className="shrink-0 text-sm font-semibold tracking-tight">yourCRM</p>
+          <p className="shrink-0 text-sm font-semibold tracking-tight">{productName}</p>
           {canSwitch ? (
             <VerticalSwitcher
               verticals={verticals}
@@ -200,7 +201,9 @@ export function AppShell({
       <main
         className={cn(
           "min-h-0 w-full min-w-0 overflow-y-auto px-4 md:px-8",
-          pathname === "/configuration" || pathname.startsWith("/admin/verticals/")
+          pathname === "/configuration" ||
+          pathname.startsWith("/admin/verticals/") ||
+          /^\/accounts\/[^/]+$/.test(pathname)
             ? "max-w-none"
             : "mx-auto max-w-5xl",
         )}

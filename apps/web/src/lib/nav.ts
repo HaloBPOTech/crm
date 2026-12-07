@@ -1,4 +1,11 @@
-const adminPrefixes = ["/admin/verticals", "/admin/users", "/admin/reports", "/admin/billing"]
+const adminPrefixes = [
+  "/admin/verticals",
+  "/admin/signing",
+  "/admin/integrations",
+  "/admin/users",
+  "/admin/reports",
+  "/admin/billing",
+]
 
 export function isAdminArea(pathname: string) {
   return (

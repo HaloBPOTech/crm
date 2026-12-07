@@ -1,3 +1,4 @@
+import { InfoNote } from "@/components/info-note"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { openVertical } from "@/app/actions/workspace"
@@ -16,10 +17,10 @@ export default async function EnterPage() {
   return (
     <div className="mx-auto max-w-lg space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Choose a vertical</h1>
-        <p className="text-sm text-muted-foreground">
-          Home, accounts, and the team open after you pick one.
-        </p>
+        <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+          Choose a vertical
+          <InfoNote>Home, accounts, and the team open after you pick one.</InfoNote>
+        </h1>
       </div>
       {allowed.length === 0 ? (
         <p className="text-sm text-muted-foreground">

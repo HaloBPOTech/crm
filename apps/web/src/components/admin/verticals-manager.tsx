@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { createVertical, renameVertical } from "@/app/actions/admin"
+import { InfoNote } from "@/components/info-note"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -52,10 +53,10 @@ export function VerticalsManager({ verticals }: { verticals: VerticalRow[] }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Verticals</h1>
-        <p className="text-sm text-muted-foreground">
-          Each vertical owns its statuses, intake, documents, colors, and lists.
-        </p>
+        <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+          Verticals
+          <InfoNote>Each vertical owns its statuses, intake, documents, colors, and lists.</InfoNote>
+        </h1>
       </div>
 
       <div className="overflow-hidden rounded-xl border bg-background">

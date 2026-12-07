@@ -1,3 +1,4 @@
+import { InfoNote } from "@/components/info-note"
 import { createClient } from "@/lib/supabase/server"
 import { requireWorkspace } from "@/lib/workspace"
 
@@ -31,10 +32,10 @@ export default async function HomePage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
-        <p className="text-sm text-muted-foreground">
-          Counts follow what you are allowed to see.
-        </p>
+        <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+          Home
+          <InfoNote>Counts follow what you are allowed to see.</InfoNote>
+        </h1>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {verticalStatuses.map((status) => {

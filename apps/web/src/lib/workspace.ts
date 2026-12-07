@@ -14,7 +14,7 @@ export const verticalCookieOptions = {
   maxAge: 60 * 60 * 24 * 365,
 }
 
-export type AllowedVertical = { id: string; name: string; position: number }
+export type AllowedVertical = { id: string; name: string; position: number; brandName: string | null }
 
 export function safeNext(value: string | null) {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
@@ -34,17 +34,27 @@ export async function listAllowedVerticals(profile: { id: string; role: UserRole
     if (ids.length === 0) return []
     const { data } = await supabase
       .from("verticals")
-      .select("id, name, position")
+      .select("id, name, position, brand_name")
       .in("id", ids)
       .order("position")
-    return data ?? []
+    return (data ?? []).map((vertical) => ({
+      id: vertical.id,
+      name: vertical.name,
+      position: vertical.position,
+      brandName: vertical.brand_name,
+    }))
   }
 
   const { data } = await supabase
     .from("verticals")
-    .select("id, name, position")
+    .select("id, name, position, brand_name")
     .order("position")
-  return data ?? []
+  return (data ?? []).map((vertical) => ({
+    id: vertical.id,
+    name: vertical.name,
+    position: vertical.position,
+    brandName: vertical.brand_name,
+  }))
 }
 
 export async function readWorkspace() {

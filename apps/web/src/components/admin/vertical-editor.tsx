@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ChevronDown, ChevronRight, ChevronsDownUp, Ellipsis, GripVertical } from "lucide-react"
+import { ChevronDown, ChevronUp, Ellipsis, GripVertical } from "lucide-react"
 import { toast } from "sonner"
 import {
   addDocumentType,
+  updateVerticalBrand,
   addField,
   addSection,
   addStatus,
@@ -23,19 +24,33 @@ import {
   updateField,
   updateStatus,
 } from "@/app/actions/admin"
+import { IntakeCards, IntakeViewToggle, type IntakeView } from "@/components/accounts/intake-cards"
 import { ColorsManager } from "@/components/admin/colors-manager"
 import { FormPreview } from "@/components/admin/form-preview"
+import { InfoNote } from "@/components/info-note"
 import { ListsManager } from "@/components/admin/lists-manager"
 import type { NamedColor } from "@/components/colors/color-field"
 import { ChoiceSelect } from "@/components/choice-select"
+import { scrollToNode, SectionOutline, stickOffset } from "@/components/section-outline"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { SigningTemplatesTab } from "@/components/admin/signing-templates-tab"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import type { SigningTemplateDocument } from "@/lib/signing/mapping"
 import { FIELD_TYPES, asOptions } from "@/lib/crm"
 import type { FieldType, Json } from "@/lib/database.types"
+import type { MediaKind } from "@/lib/media"
 import { cn } from "@/lib/utils"
 
 type Status = {
@@ -66,6 +81,55 @@ type DocumentType = {
   label: string
   required: boolean
   position: number
+  min_count: number
+  max_count: number | null
+  media_kind: string
+}
+
+function BrandForm({ verticalId, brandName }: { verticalId: string; brandName: string }) {
+  const router = useRouter()
+  const [name, setName] = useState(brandName)
+  const [pending, setPending] = useState(false)
+
+  return (
+    <form
+      className="rounded-xl border bg-card px-5 py-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        setPending(true)
+        void updateVerticalBrand(verticalId, name).then((result) => {
+          setPending(false)
+          if (!result.ok) {
+            toast.error(result.error)
+            return
+          }
+          toast.success("Brand saved")
+          router.refresh()
+        })
+      }}
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="brand-name">Brand</Label>
+            <InfoNote>
+              Sales people and clients see this instead of yourCRM. Leave it blank to keep yourCRM.
+            </InfoNote>
+          </div>
+          <Input
+            id="brand-name"
+            value={name}
+            maxLength={80}
+            placeholder="yourCRM"
+            onChange={(event) => setName(event.target.value)}
+          />
+        </div>
+        <Button type="submit" disabled={pending}>
+          {pending ? "Saving" : "Save"}
+        </Button>
+      </div>
+    </form>
+  )
 }
 
 export function VerticalEditor({
@@ -77,9 +141,13 @@ export function VerticalEditor({
   colors,
   lists,
   listValues,
+  signingFields,
+  lawFirms,
+  signingConnections,
+  signingTemplates,
   back,
 }: {
-  vertical: { id: string; name: string }
+  vertical: { id: string; name: string; brandName: string }
   statuses: Status[]
   sections: Section[]
   fields: Field[]
@@ -87,34 +155,33 @@ export function VerticalEditor({
   colors: NamedColor[]
   lists: { id: string; name: string }[]
   listValues: { id: string; listId: string; value: string }[]
+  signingFields: { id: string; name: string }[]
+  lawFirms: { id: string; name: string }[]
+  signingConnections: { id: string; name: string; enabled: boolean; provider: string }[]
+  signingTemplates: {
+    id: string
+    name: string
+    connectionId: string
+    lawFirmId: string
+    enabled: boolean
+    documents: SigningTemplateDocument[]
+  }[]
   back?: { href: string; label: string }
 }) {
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-xl border border-sky-200 bg-sky-50 px-5 py-4 sm:flex-row sm:items-start sm:justify-between dark:border-sky-900 dark:bg-sky-950/40">
-        <div>
-          {back ? (
-            <Link
-              href={back.href}
-              className="text-sm text-muted-foreground hover:text-foreground"
-            >
-              {back.label}
-            </Link>
-          ) : null}
-          <h1 className="text-2xl font-semibold tracking-tight">{vertical.name}</h1>
-        </div>
-        <FormPreview
-          verticalName={vertical.name}
-          sections={sections}
-          fields={fields}
-          statuses={statuses}
-        />
-      </div>
+      {back ? (
+        <Link href={back.href} className="text-sm text-muted-foreground hover:text-foreground">
+          {back.label}
+        </Link>
+      ) : null}
+      <BrandForm verticalId={vertical.id} brandName={vertical.brandName} />
       <Tabs defaultValue="statuses">
         <TabsList>
           <TabsTrigger value="statuses">Statuses</TabsTrigger>
           <TabsTrigger value="intake">Intake</TabsTrigger>
-          <TabsTrigger value="documents">Documents</TabsTrigger>
+          <TabsTrigger value="documents">Documents & media</TabsTrigger>
+          <TabsTrigger value="signing">Signing</TabsTrigger>
           <TabsTrigger value="colors">Colors</TabsTrigger>
           <TabsTrigger value="lists">Lists</TabsTrigger>
         </TabsList>
@@ -124,12 +191,25 @@ export function VerticalEditor({
         <TabsContent value="intake" className="pt-4">
           <IntakeTab
             verticalId={vertical.id}
+            verticalName={vertical.name}
             sections={sections}
             fields={fields}
+            statuses={statuses}
           />
         </TabsContent>
         <TabsContent value="documents" className="pt-4">
           <DocumentsTab verticalId={vertical.id} documentTypes={documentTypes} />
+        </TabsContent>
+        <TabsContent value="signing" className="pt-4">
+          <SigningTemplatesTab
+            key={signingTemplates.map((template) => template.id).join(",")}
+            verticalId={vertical.id}
+            connections={signingConnections}
+            templates={signingTemplates}
+            lawFirms={lawFirms}
+            allowedFields={signingFields}
+            fields={fields.map((field) => ({ key: field.key, label: field.label }))}
+          />
         </TabsContent>
         <TabsContent value="colors" className="pt-4">
           <ColorsManager verticalId={vertical.id} colors={colors} />
@@ -170,60 +250,99 @@ function StatusesTab({
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
-        Keep this short. These are account statuses, not dialer dispositions.
-      </p>
-      {ordered.map((status, index) => (
-        <div
-          key={status.id}
-          className="flex flex-col gap-2 rounded-xl border bg-background p-3 sm:flex-row sm:items-center"
-        >
-          <Input
-            defaultValue={status.label}
-            className="h-10"
-            onBlur={(event) => {
-              if (event.target.value.trim() !== status.label) {
-                void run(
-                  updateStatus(status.id, verticalId, {
-                    label: event.target.value,
-                  }),
-                )
-              }
-            }}
-          />
-          <label className="flex items-center gap-2 text-sm whitespace-nowrap">
-            <Checkbox
-              checked={status.is_closed}
-              onCheckedChange={(checked) =>
-                void run(
-                  updateStatus(status.id, verticalId, {
-                    isClosed: checked === true,
-                  }),
-                )
-              }
-            />
-            Closed
-          </label>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" disabled={index === 0} onClick={() => move(index, -1)}>
-              Up
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={index === ordered.length - 1}
-              onClick={() => move(index, 1)}
-            >
-              Down
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => run(deleteStatus(status.id, verticalId))}>
-              Remove
-            </Button>
-          </div>
-        </div>
-      ))}
+      <div className="overflow-hidden rounded-xl border bg-background">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>
+                <span className="inline-flex items-center gap-1.5">
+                  Status
+                  <InfoNote>Keep this short. These are account statuses, not dialer dispositions.</InfoNote>
+                </span>
+              </TableHead>
+              <TableHead className="w-24">Closed</TableHead>
+              <TableHead className="w-28" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {ordered.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={3} className="text-muted-foreground">
+                  No statuses yet.
+                </TableCell>
+              </TableRow>
+            ) : (
+              ordered.map((status, index) => (
+                <TableRow key={status.id}>
+                  <TableCell className="whitespace-normal">
+                    <Input
+                      defaultValue={status.label}
+                      onBlur={(event) => {
+                        if (event.target.value.trim() !== status.label) {
+                          void run(
+                            updateStatus(status.id, verticalId, {
+                              label: event.target.value,
+                            }),
+                          )
+                        }
+                      }}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <label className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={status.is_closed}
+                        onCheckedChange={(checked) =>
+                          void run(
+                            updateStatus(status.id, verticalId, {
+                              isClosed: checked === true,
+                            }),
+                          )
+                        }
+                      />
+                      Closed
+                    </label>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Move ${status.label} up`}
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                      >
+                        <ChevronUp />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Move ${status.label} down`}
+                        disabled={index === ordered.length - 1}
+                        onClick={() => move(index, 1)}
+                      >
+                        <ChevronDown />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => run(deleteStatus(status.id, verticalId))}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
       <form
-        className="flex flex-col gap-2 sm:flex-row"
+        className="flex flex-col gap-2 sm:max-w-md sm:flex-row"
         onSubmit={(event) => {
           event.preventDefault()
           void run(addStatus(verticalId, label)).then(() => setLabel(""))
@@ -233,7 +352,6 @@ function StatusesTab({
           value={label}
           onChange={(event) => setLabel(event.target.value)}
           placeholder="New status"
-          className="h-10"
         />
         <Button type="submit">Add status</Button>
       </form>
@@ -243,12 +361,16 @@ function StatusesTab({
 
 function IntakeTab({
   verticalId,
+  verticalName,
   sections,
   fields,
+  statuses,
 }: {
   verticalId: string
+  verticalName: string
   sections: Section[]
   fields: Field[]
+  statuses: Status[]
 }) {
   const router = useRouter()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -258,6 +380,7 @@ function IntakeTab({
   const [title, setTitle] = useState("")
   const [clip, setClip] = useState<FieldClip | null>(null)
   const [activeId, setActiveId] = useState(sections[0]?.id ?? "")
+  const [intakeView, setIntakeView] = useState<IntakeView>("list")
   const ordered = [...sections].sort((a, b) => a.position - b.position)
   const sectionKey = ordered.map((section) => section.id).join(",")
 
@@ -315,6 +438,7 @@ function IntakeTab({
   }, [])
 
   useEffect(() => {
+    if (intakeView !== "list") return
     const ids = sectionKey ? sectionKey.split(",") : []
     const root = document.querySelector("main")
     if (!root || ids.length === 0) return
@@ -343,24 +467,7 @@ function IntakeTab({
     onScroll()
     scrollRoot.addEventListener("scroll", onScroll, { passive: true })
     return () => scrollRoot.removeEventListener("scroll", onScroll)
-  }, [sectionKey])
-
-  function scrollToNode(elementId: string, underHeader: boolean) {
-    const node = document.getElementById(elementId)
-    const root = node?.closest("main")
-    if (!node || !(root instanceof HTMLElement)) return
-    const header = underHeader
-      ? node.closest("section")?.querySelector("[data-section-header]")
-      : null
-    const cover = header instanceof HTMLElement ? header.getBoundingClientRect().height + 8 : 0
-    const top =
-      node.getBoundingClientRect().top -
-      root.getBoundingClientRect().top +
-      root.scrollTop -
-      stickOffset() -
-      cover
-    root.scrollTo({ top: Math.max(0, top), behavior: "smooth" })
-  }
+  }, [intakeView, sectionKey])
 
   function copyField(id: string) {
     const field = fields.find((item) => item.id === id)
@@ -428,12 +535,132 @@ function IntakeTab({
 
   function jumpTo(id: string) {
     setActiveId(id)
+    if (intakeView === "cards") return
     scrollToNode(`intake-section-${id}`, false)
   }
 
   function jumpToField(sectionId: string, fieldId: string) {
     setActiveId(sectionId)
+    if (intakeView === "cards") {
+      let tries = 0
+      function attempt() {
+        const node = document.getElementById(`intake-field-${fieldId}`)
+        const scroller = node?.closest("[data-card-body]")
+        if (node && scroller instanceof HTMLElement) {
+          const top =
+            node.getBoundingClientRect().top -
+            scroller.getBoundingClientRect().top +
+            scroller.scrollTop -
+            12
+          scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" })
+          return
+        }
+        if (tries++ > 40) return
+        requestAnimationFrame(attempt)
+      }
+      requestAnimationFrame(attempt)
+      return
+    }
     scrollToNode(`intake-field-${fieldId}`, true)
+  }
+
+  function sectionHeader(section: Section) {
+    return (
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Input
+          key={section.title}
+          defaultValue={section.title}
+          className="bg-background font-medium"
+          onBlur={(event) => {
+            const next = event.target.value.trim()
+            if (!next || next === section.title) return
+            const previous = section.title
+            void renameSection(section.id, verticalId, next).then((settled) =>
+              finish(settled, () => () => renameSection(section.id, verticalId, previous)),
+            )
+          }}
+        />
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            const snapshot = {
+              id: section.id,
+              title: section.title,
+              position: section.position,
+            }
+            const sectionFields = fields
+              .filter((field) => field.section_id === section.id)
+              .map(fieldSnapshot)
+            void deleteSection(section.id, verticalId).then((settled) =>
+              finish(settled, () => () => restoreSection(verticalId, snapshot, sectionFields)),
+            )
+          }}
+        >
+          Remove section
+        </Button>
+      </div>
+    )
+  }
+
+  function sectionBody(section: Section) {
+    return (
+      <div className="space-y-2 p-3">
+        <SectionFields
+          sectionId={section.id}
+          fields={fields}
+          onSave={(id, patch) => {
+            const field = fields.find((item) => item.id === id)
+            if (!field) return
+            const previous = previousFieldPatch(field, patch)
+            void updateField(id, verticalId, patch).then((settled) =>
+              finish(settled, () => () => updateField(id, verticalId, previous)),
+            )
+          }}
+          onDelete={(id) => {
+            const field = fields.find((item) => item.id === id)
+            if (!field) return
+            const snapshot = fieldSnapshot(field)
+            void deleteField(id, verticalId).then((settled) =>
+              finish(settled, () => () => restoreField(verticalId, snapshot)),
+            )
+          }}
+          onReorder={(orderedIds) => {
+            const previous = fields
+              .filter((field) => field.section_id === section.id)
+              .sort((a, b) => a.position - b.position)
+              .map((field) => field.id)
+            const result = reorderFields(verticalId, section.id, orderedIds)
+            void result.then((settled) =>
+              finish(settled, () => () => reorderFields(verticalId, section.id, previous)),
+            )
+            return result
+          }}
+          canPaste={clip !== null}
+          onChangeType={changeFieldType}
+          onCopy={copyField}
+          onCut={cutField}
+          onPaste={(anchorId, place) => {
+            if (!clip) return
+            void placeField(section.id, anchorId, place, clip)
+          }}
+          onInsert={(anchorId, place) => {
+            void placeField(section.id, anchorId, place, blankField())
+          }}
+        />
+        <AddField
+          onAdd={(input) =>
+            void addField({
+              verticalId,
+              sectionId: section.id,
+              ...input,
+            }).then((settled) =>
+              finish(settled, (saved) => () => deleteField(saved.id, verticalId)),
+            )
+          }
+        />
+      </div>
+    )
   }
 
   return (
@@ -446,7 +673,16 @@ function IntakeTab({
       }
     >
       <div className="min-w-0 space-y-4">
-        <SectionMap
+        <div className="flex items-center justify-between gap-3">
+          <IntakeViewToggle value={intakeView} onChange={setIntakeView} className="lg:hidden" />
+          <FormPreview
+            verticalName={verticalName}
+            sections={sections}
+            fields={fields}
+            statuses={statuses}
+          />
+        </div>
+        <SectionOutline
           sections={ordered}
           fields={fields}
           activeId={activeId}
@@ -455,132 +691,66 @@ function IntakeTab({
           className="sticky top-0 z-30 border-b bg-background py-2 lg:hidden"
           horizontal
         />
-        {ordered.map((section) => (
-        <section
-          key={section.id}
-          id={`intake-section-${section.id}`}
-          className="rounded-xl border bg-background"
-        >
-          <div
-            data-section-header
-            className="sticky top-12 z-20 flex flex-col gap-2 rounded-t-xl border-b bg-background px-4 py-3 sm:flex-row lg:top-0"
-          >
-            <Input
-              key={section.title}
-              defaultValue={section.title}
-              className="h-10 font-medium"
-              onBlur={(event) => {
-                const next = event.target.value.trim()
-                if (!next || next === section.title) return
-                const previous = section.title
-                void renameSection(section.id, verticalId, next).then((settled) =>
-                  finish(settled, () => () => renameSection(section.id, verticalId, previous)),
-                )
-              }}
-            />
-            <Button
-              variant="ghost"
-              onClick={() => {
-                const snapshot = {
-                  id: section.id,
-                  title: section.title,
-                  position: section.position,
-                }
-                const sectionFields = fields
-                  .filter((field) => field.section_id === section.id)
-                  .map(fieldSnapshot)
-                void deleteSection(section.id, verticalId).then((settled) =>
-                  finish(settled, () => () => restoreSection(verticalId, snapshot, sectionFields)),
-                )
-              }}
+        {intakeView === "cards" ? (
+          <IntakeCards
+            sections={ordered.map((section) => ({ id: section.id, title: section.title }))}
+            activeId={activeId}
+            onSelect={setActiveId}
+            renderHeader={(slide) => {
+              const section = ordered.find((item) => item.id === slide.id)
+              return section ? sectionHeader(section) : slide.title
+            }}
+            renderSlide={(sectionId) => {
+              const section = ordered.find((item) => item.id === sectionId)
+              return section ? sectionBody(section) : null
+            }}
+          />
+        ) : (
+          ordered.map((section) => (
+            <section
+              key={section.id}
+              id={`intake-section-${section.id}`}
+              className="overflow-clip rounded-xl border bg-background"
             >
-              Remove section
-            </Button>
-          </div>
-          <div className="space-y-3 p-4">
-            <SectionFields
-              sectionId={section.id}
-              fields={fields}
-              onSave={(id, patch) => {
-                const field = fields.find((item) => item.id === id)
-                if (!field) return
-                const previous = previousFieldPatch(field, patch)
-                void updateField(id, verticalId, patch).then((settled) =>
-                  finish(settled, () => () => updateField(id, verticalId, previous)),
-                )
-              }}
-              onDelete={(id) => {
-                const field = fields.find((item) => item.id === id)
-                if (!field) return
-                const snapshot = fieldSnapshot(field)
-                void deleteField(id, verticalId).then((settled) =>
-                  finish(settled, () => () => restoreField(verticalId, snapshot)),
-                )
-              }}
-              onReorder={(orderedIds) => {
-                const previous = fields
-                  .filter((field) => field.section_id === section.id)
-                  .sort((a, b) => a.position - b.position)
-                  .map((field) => field.id)
-                const result = reorderFields(verticalId, section.id, orderedIds)
-                void result.then((settled) =>
-                  finish(settled, () => () => reorderFields(verticalId, section.id, previous)),
-                )
-                return result
-              }}
-              canPaste={clip !== null}
-              onChangeType={changeFieldType}
-              onCopy={copyField}
-              onCut={cutField}
-              onPaste={(anchorId, place) => {
-                if (!clip) return
-                void placeField(section.id, anchorId, place, clip)
-              }}
-              onInsert={(anchorId, place) => {
-                void placeField(section.id, anchorId, place, blankField())
-              }}
-            />
-            <AddField
-              onAdd={(input) =>
-                void addField({
-                  verticalId,
-                  sectionId: section.id,
-                  ...input,
-                }).then((settled) =>
-                  finish(settled, (saved) => () => deleteField(saved.id, verticalId)),
-                )
-              }
-            />
-          </div>
-        </section>
-      ))}
-      <form
-        className="flex flex-col gap-2 sm:flex-row"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void addSection(verticalId, title).then((settled) => {
-            if (settled.ok) setTitle("")
-            finish(settled, (saved) => () => deleteSection(saved.id, verticalId))
-          })
-        }}
-      >
-        <Input
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          placeholder="New section"
-          className="h-10"
-        />
-        <Button type="submit">Add section</Button>
-      </form>
+              <div
+                data-section-header
+                className="sticky top-12 z-20 border-b bg-background px-3 py-2 lg:top-0"
+              >
+                {sectionHeader(section)}
+              </div>
+              {sectionBody(section)}
+            </section>
+          ))
+        )}
+        <form
+          className="flex flex-col gap-2 sm:flex-row"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void addSection(verticalId, title).then((settled) => {
+              if (settled.ok) setTitle("")
+              finish(settled, (saved) => () => deleteSection(saved.id, verticalId))
+            })
+          }}
+        >
+          <Input
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="New section"
+          />
+          <Button type="submit">Add section</Button>
+        </form>
       </div>
-      <SectionMap
-        sections={ordered}
-        fields={fields}
-        activeId={activeId}
-        onJump={jumpTo}
-        onJumpField={jumpToField}
-        className="sticky top-8 z-30 hidden max-h-[calc(100svh-2rem)] overflow-y-auto lg:block"
-      />
+      <div className="sticky top-8 z-30 hidden lg:block">
+        <IntakeViewToggle value={intakeView} onChange={setIntakeView} className="mb-3" />
+        <SectionOutline
+          sections={ordered}
+          fields={fields}
+          activeId={activeId}
+          onJump={jumpTo}
+          onJumpField={jumpToField}
+          className="max-h-[calc(100svh-6rem)] overflow-y-auto"
+        />
+      </div>
     </div>
   )
 }
@@ -652,158 +822,6 @@ function blankField(): FieldClip {
     multiple: false,
     options: [],
   }
-}
-
-function stickOffset() {
-  return window.matchMedia("(min-width: 1024px)").matches ? 0 : 48
-}
-
-function SectionMap({
-  sections,
-  fields,
-  activeId,
-  onJump,
-  onJumpField,
-  className,
-  horizontal = false,
-}: {
-  sections: Section[]
-  fields: Field[]
-  activeId: string
-  onJump: (id: string) => void
-  onJumpField: (sectionId: string, fieldId: string) => void
-  className?: string
-  horizontal?: boolean
-}) {
-  const navRef = useRef<HTMLElement>(null)
-  const [stuck, setStuck] = useState(false)
-  const [openIds, setOpenIds] = useState<Set<string>>(new Set())
-
-  useEffect(() => {
-    const node = navRef.current
-    const root = node?.closest("main")
-    if (!node || !(root instanceof HTMLElement)) return
-    const outline = node
-    const scrollRoot = root
-
-    function onScroll() {
-      const limit = scrollRoot.getBoundingClientRect().top + 32
-      setStuck(outline.getBoundingClientRect().top <= limit + 1)
-    }
-
-    onScroll()
-    scrollRoot.addEventListener("scroll", onScroll, { passive: true })
-    return () => scrollRoot.removeEventListener("scroll", onScroll)
-  }, [sections.length])
-
-  function scrollToTop() {
-    const root = navRef.current?.closest("main")
-    if (!(root instanceof HTMLElement)) return
-    root.scrollTo({ top: 0, behavior: "smooth" })
-  }
-
-  function toggleSection(id: string) {
-    setOpenIds((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  if (sections.length === 0) return null
-  return (
-    <nav ref={navRef} aria-label="Sections" className={className}>
-      <div className={cn("flex items-center justify-between gap-2", horizontal ? "" : "px-2 pb-2")}>
-        <div className="flex min-w-0 items-center gap-1">
-          <p className={cn("text-xs font-medium text-muted-foreground", horizontal && "sr-only")}>
-            Sections
-          </p>
-          {horizontal ? null : (
-            <button
-              type="button"
-              aria-label="Collapse all sections"
-              onClick={() => setOpenIds(new Set())}
-              className="rounded-md p-1 text-muted-foreground hover:bg-background/70 hover:text-foreground"
-            >
-              <ChevronsDownUp className="size-3.5" />
-            </button>
-          )}
-        </div>
-        {stuck && !horizontal ? (
-          <button
-            type="button"
-            onClick={scrollToTop}
-            className="text-xs text-muted-foreground hover:text-foreground"
-          >
-            scroll to top
-          </button>
-        ) : null}
-      </div>
-      <ul className={cn(horizontal ? "flex gap-1 overflow-x-auto" : "space-y-0.5")}>
-        {sections.map((section) => {
-          const active = section.id === activeId
-          const open = openIds.has(section.id)
-          const label = section.title.trim() || "Untitled section"
-          const sectionFields = fields
-            .filter((field) => field.section_id === section.id)
-            .sort((a, b) => a.position - b.position)
-          return (
-            <li key={section.id} className={horizontal ? "shrink-0" : undefined}>
-              <div className={cn("flex items-center", horizontal ? "" : "gap-0.5")}>
-                {horizontal ? null : (
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    aria-label={`${open ? "Collapse" : "Expand"} ${label}`}
-                    onClick={() => toggleSection(section.id)}
-                    className="rounded-md p-1 text-muted-foreground hover:bg-background/70 hover:text-foreground"
-                  >
-                    {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onJump(section.id)}
-                  aria-current={active ? "true" : undefined}
-                  className={cn(
-                    "truncate text-left text-sm",
-                    horizontal
-                      ? "rounded-full px-3 py-1"
-                      : "min-w-0 flex-1 rounded-md px-2 py-1.5",
-                    active
-                      ? "bg-background font-medium text-foreground shadow-sm ring-1 ring-foreground/10"
-                      : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
-                  )}
-                >
-                  {label}
-                </button>
-              </div>
-              {open && !horizontal ? (
-                <ul className="mt-0.5 space-y-0.5 pl-5">
-                  {sectionFields.length === 0 ? (
-                    <li className="px-2 py-1 text-xs text-muted-foreground">No fields</li>
-                  ) : (
-                    sectionFields.map((field) => (
-                      <li key={field.id}>
-                        <button
-                          type="button"
-                          onClick={() => onJumpField(section.id, field.id)}
-                          className="block w-full truncate rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-background/70 hover:text-foreground"
-                        >
-                          {field.label.trim() || "Untitled field"}
-                        </button>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              ) : null}
-            </li>
-          )
-        })}
-      </ul>
-    </nav>
-  )
 }
 
 function fieldsInSection(fields: Field[], sectionId: string) {
@@ -1179,7 +1197,7 @@ function FieldRow({
     <div
       id={`intake-field-${field.id}`}
       data-field-id={field.id}
-      className={`relative flex items-center gap-2 rounded-lg bg-muted/40 p-3 pl-9 ${dragging ? "z-10 ring-1 ring-foreground/20" : ""}`}
+      className={`relative flex items-center gap-2 rounded-lg bg-muted/40 py-1.5 pr-2 pl-8 ${dragging ? "z-10 ring-1 ring-foreground/20" : ""}`}
     >
       <FieldMenu
         field={field}
@@ -1205,19 +1223,19 @@ function FieldRow({
       >
         <GripVertical className="size-4" />
       </button>
-      <div className="grid min-w-0 flex-1 gap-2">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+      <div className="grid min-w-0 flex-1 gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <Input
           key={field.label}
           defaultValue={field.label}
-          className="h-10 bg-background sm:flex-1"
+          className="min-w-40 flex-1 bg-background"
           onBlur={(event) => {
             if (event.target.value.trim() && event.target.value.trim() !== field.label) {
               onSave({ label: event.target.value })
             }
           }}
         />
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
               checked={field.required}
@@ -1267,7 +1285,8 @@ function FieldRow({
           </label>
           <Textarea
             key={options}
-            className="min-h-20 bg-background"
+            className="max-h-40 min-h-20 overflow-y-auto bg-background"
+            style={{ fieldSizing: "fixed" }}
             defaultValue={options}
             placeholder="One choice per line"
             onBlur={(event) => {
@@ -1340,7 +1359,6 @@ function AddField({
         value={label}
         onChange={(event) => setLabel(event.target.value)}
         placeholder="New field"
-        className="h-10"
       />
       <ChoiceSelect
         value={fieldType}
@@ -1353,7 +1371,7 @@ function AddField({
       />
       <Button type="submit">Add</Button>
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <label className="flex items-center gap-2 text-sm">
         <Checkbox
           checked={required}
@@ -1397,6 +1415,8 @@ function AddField({
             value={options}
             onChange={(event) => setOptions(event.target.value)}
             placeholder="One choice per line"
+            className="max-h-40 overflow-y-auto"
+            style={{ fieldSizing: "fixed" }}
           />
         </div>
       ) : null}
@@ -1423,46 +1443,136 @@ function DocumentsTab({
 
   return (
     <div className="space-y-3">
-      {ordered.map((type) => (
-        <div
-          key={type.id}
-          className="flex flex-col gap-2 rounded-xl border bg-background p-3 sm:flex-row sm:items-center"
-        >
-          <Input
-            defaultValue={type.label}
-            className="h-10"
-            onBlur={(event) => {
-              if (event.target.value.trim() !== type.label) {
-                void run(
-                  updateDocumentType(type.id, verticalId, {
-                    label: event.target.value,
-                  }),
+      <div className="overflow-hidden rounded-xl border bg-background">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>
+                <span className="inline-flex items-center gap-1.5">
+                  Document
+                  <InfoNote>
+                    At least 0 means any number, unless Required is on. Leave At most empty for no maximum. Photos and videos limit what can be assigned from the account gallery.
+                  </InfoNote>
+                </span>
+              </TableHead>
+              <TableHead className="w-20">Required</TableHead>
+              <TableHead className="w-20">At least</TableHead>
+              <TableHead className="w-20">At most</TableHead>
+              <TableHead className="w-28">Accepts</TableHead>
+              <TableHead className="w-20" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {ordered.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="text-muted-foreground">
+                  No documents yet.
+                </TableCell>
+              </TableRow>
+            ) : (
+              ordered.map((type) => {
+                const kind: MediaKind =
+                  type.media_kind === "photo" || type.media_kind === "video"
+                    ? type.media_kind
+                    : "any"
+                return (
+                  <TableRow key={type.id}>
+                    <TableCell className="whitespace-normal">
+                      <Input
+                        key={`${type.id}-label-${type.label}`}
+                        defaultValue={type.label}
+                        className="w-[19ch] max-w-none px-2"
+                        onBlur={(event) => {
+                          if (event.target.value.trim() !== type.label) {
+                            void run(
+                              updateDocumentType(type.id, verticalId, {
+                                label: event.target.value,
+                              }),
+                            )
+                          }
+                        }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Checkbox
+                        checked={type.required}
+                        aria-label={`Required for ${type.label}`}
+                        onCheckedChange={(checked) =>
+                          void run(
+                            updateDocumentType(type.id, verticalId, {
+                              required: checked === true,
+                            }),
+                          )
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        key={`${type.id}-min-${type.min_count}`}
+                        type="number"
+                        min={0}
+                        defaultValue={type.min_count}
+                        className="w-14 px-1.5"
+                        onBlur={(event) => {
+                          const next = Number(event.target.value)
+                          if (!Number.isInteger(next) || next === type.min_count) return
+                          void run(
+                            updateDocumentType(type.id, verticalId, { min_count: next }),
+                          )
+                        }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        key={`${type.id}-max-${type.max_count ?? "none"}`}
+                        type="number"
+                        min={1}
+                        defaultValue={type.max_count ?? ""}
+                        placeholder="—"
+                        className="w-14 px-1.5"
+                        onBlur={(event) => {
+                          const raw = event.target.value.trim()
+                          const next = raw === "" ? null : Number(raw)
+                          if (next === type.max_count) return
+                          void run(
+                            updateDocumentType(type.id, verticalId, { max_count: next }),
+                          )
+                        }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <select
+                        value={kind}
+                        className="h-8 w-full min-w-24 rounded-lg border bg-background px-2 text-sm"
+                        onChange={(event) => {
+                          const next = event.target.value
+                          if (next !== "any" && next !== "photo" && next !== "video") return
+                          void run(
+                            updateDocumentType(type.id, verticalId, { media_kind: next }),
+                          )
+                        }}
+                      >
+                        <option value="any">Anything</option>
+                        <option value="photo">Photos</option>
+                        <option value="video">Videos</option>
+                      </select>
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => run(deleteDocumentType(type.id, verticalId))}
+                      >
+                        Remove
+                      </Button>
+                    </TableCell>
+                  </TableRow>
                 )
-              }
-            }}
-          />
-          <label className="flex items-center gap-2 text-sm whitespace-nowrap">
-            <Checkbox
-              checked={type.required}
-              onCheckedChange={(checked) =>
-                void run(
-                  updateDocumentType(type.id, verticalId, {
-                    required: checked === true,
-                  }),
-                )
-              }
-            />
-            Requested
-          </label>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => run(deleteDocumentType(type.id, verticalId))}
-          >
-            Remove
-          </Button>
-        </div>
-      ))}
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
       <form
         className="flex flex-col gap-2 sm:flex-row"
         onSubmit={(event) => {
@@ -1473,14 +1583,10 @@ function DocumentsTab({
         <Input
           value={label}
           onChange={(event) => setLabel(event.target.value)}
-          placeholder="New document type"
-          className="h-10"
+          placeholder="New defined document"
         />
         <Button type="submit">Add document</Button>
       </form>
-      <Label className="text-xs text-muted-foreground">
-        Requested documents are highlighted on the account.
-      </Label>
     </div>
   )
 }

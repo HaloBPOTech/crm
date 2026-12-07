@@ -8,6 +8,7 @@ import {
   deleteVerticalColor,
   updateVerticalColor,
 } from "@/app/actions/admin"
+import { InfoNote } from "@/components/info-note"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -59,14 +60,16 @@ export function ColorsManager({
 
   return (
     <div className="space-y-4">
-      <p className="max-w-xl text-sm text-muted-foreground">
-        Named colors for this vertical. Changing one updates every place that uses it.
-      </p>
       <div className="overflow-hidden rounded-xl border bg-background">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Color</TableHead>
+              <TableHead>
+                <span className="inline-flex items-center gap-1.5">
+                  Color
+                  <InfoNote>Named colors for this vertical. Changing one updates every place that uses it.</InfoNote>
+                </span>
+              </TableHead>
               <TableHead>Name</TableHead>
               <TableHead className="w-24" />
             </TableRow>

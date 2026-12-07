@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { updateMyName } from "@/app/actions/profile"
+import { InfoNote } from "@/components/info-note"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -77,10 +78,10 @@ export function ProfileForm({
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
-        <p className="text-sm text-muted-foreground">
-          Your sign-in details and the tools on your belt.
-        </p>
+        <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+          Profile
+          <InfoNote>Your sign-in details and the tools on your belt.</InfoNote>
+        </h1>
       </div>
 
       <section className="space-y-6 rounded-xl border bg-background p-5">
@@ -160,10 +161,10 @@ export function ProfileForm({
 
       <section className="space-y-4 rounded-xl border bg-background p-5">
         <div>
-          <h2 className="text-base font-medium">Tool belt</h2>
-          <p className="text-sm text-muted-foreground">
-            Tools on the {ROLE_LABELS[beltRole]} belt show for everyone with that role.
-          </p>
+          <h2 className="flex items-center gap-1.5 text-base font-medium">
+            Tool belt
+            <InfoNote>{`Tools on the ${ROLE_LABELS[beltRole]} belt show for everyone with that role.`}</InfoNote>
+          </h2>
         </div>
         {choices.length > 1 ? (
           <ul className="grid gap-2 sm:grid-cols-2">
