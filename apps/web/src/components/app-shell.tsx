@@ -13,17 +13,28 @@ import { ToolBelt } from "@/components/tool-belt"
 import { VerticalSwitcher } from "@/components/vertical-switcher"
 import { Button } from "@/components/ui/button"
 import { isAdminArea } from "@/lib/nav"
+import type { TeamModel } from "@/lib/team-model"
 
-const workLinks = [
+type NavItem = {
+  href: string
+  label: string
+  manager?: boolean
+  team?: boolean
+  chart?: boolean
+  tiers?: boolean
+}
+
+const workLinks: NavItem[] = [
   { href: "/", label: "Home" },
   { href: "/accounts", label: "Accounts" },
-  { href: "/admin/team", label: "Team", manager: true },
-  { href: "/org-chart", label: "Org chart" },
+  { href: "/my-team", label: "My team", team: true },
+  { href: "/org-chart", label: "Org chart", chart: true },
 ]
 
-const verticalAdminLinks = [
+const verticalAdminLinks: NavItem[] = [
   { href: "/configuration", label: "Configuration" },
-  { href: "/admin/tiers", label: "Sales tiers" },
+  { href: "/admin/team", label: "Users" },
+  { href: "/admin/tiers", label: "Sales tiers", tiers: true },
 ]
 
 const adminLinks = [
@@ -76,6 +87,8 @@ export function AppShell({
   verticals,
   canSwitch,
   impersonation,
+  teamModel,
+  teamLead,
 }: {
   children: React.ReactNode
   fullName: string
@@ -85,6 +98,8 @@ export function AppShell({
   verticals: { id: string; name: string; brandName: string | null }[]
   canSwitch: boolean
   impersonation: { actorName: string; targetName: string } | null
+  teamModel: TeamModel
+  teamLead: boolean
 }) {
   const pathname = usePathname()
   const router = useRouter()
@@ -93,9 +108,12 @@ export function AppShell({
   const inAdmin = manager && isAdminArea(pathname)
   const visible = inAdmin
     ? adminLinks
-    : vertical
-      ? workLinks.filter((link) => !link.manager || manager)
-      : []
+    : workLinks.filter((link) => {
+        if (link.manager && !manager) return false
+        if (link.team && !(role === "sales" && teamLead && teamModel === "teams")) return false
+        if (link.chart && role === "sales" && teamModel === "teams") return false
+        return true
+      })
   const showVerticalAdmin = manager && Boolean(vertical) && !inAdmin
 
   async function signOut() {
@@ -163,7 +181,9 @@ export function AppShell({
           <nav className="border-t px-3 py-3 md:mt-auto">
             <p className="px-3 pb-1 text-xs font-medium text-muted-foreground">Vertical admin</p>
             <div className="flex gap-1 overflow-x-auto md:flex-col">
-              {verticalAdminLinks.map((link) => (
+              {verticalAdminLinks
+                .filter((link) => !link.tiers || teamModel === "tiers")
+                .map((link) => (
                 <NavLink key={link.href} href={link.href} pathname={pathname}>
                   {link.label}
                 </NavLink>

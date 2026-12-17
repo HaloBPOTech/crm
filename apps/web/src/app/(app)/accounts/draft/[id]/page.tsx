@@ -30,6 +30,7 @@ export default async function DraftPage({
       sections={data.sections}
       fields={data.fields}
       statuses={data.statuses}
+      addresses={data.addresses}
     />
   )
 }

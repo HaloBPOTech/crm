@@ -10,6 +10,7 @@ import {
   refreshSignatures,
   retrySignatureArchive,
   flushSignature,
+  resendSignatureEmail,
   sendForSignature,
 } from "@/app/actions/signing"
 import { fileDownloadUrl } from "@/app/actions/files"
@@ -26,6 +27,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import type { AccountMediaFile } from "@/lib/media"
+import { signingMethodLabel, type SigningMethod } from "@/lib/signing/method"
 
 export type SignatureRequestRow = {
   id: string
@@ -35,6 +37,7 @@ export type SignatureRequestRow = {
   recipientEmail: string
   status: string
   deliveryStatus: string
+  signingMethod: SigningMethod
   archiveStatus: string
   signingUrl: string | null
   createdAt: string
@@ -83,12 +86,14 @@ export function SignaturesPanel({
   files,
   templates,
   requests,
+  emptyLabel = "No required documents for this vertical.",
 }: {
   accountId: string
   canEdit: boolean
   files: AccountMediaFile[]
   templates: { id: string; name: string }[]
   requests: SignatureRequestRow[]
+  emptyLabel?: string
 }) {
   const router = useRouter()
   const [refreshing, setRefreshing] = useState(false)
@@ -97,6 +102,7 @@ export function SignaturesPanel({
   const [flushId, setFlushId] = useState<string | null>(null)
   const [flushNote, setFlushNote] = useState("")
   const [flushing, setFlushing] = useState(false)
+  const [resendingId, setResendingId] = useState<string | null>(null)
   const [openVersions, setOpenVersions] = useState<string | null>(null)
   const flushingRequest = requests.find((request) => request.id === flushId) ?? null
 
@@ -136,7 +142,7 @@ export function SignaturesPanel({
           <div>
             <h2 className="flex items-center gap-1.5 font-medium">
               Required documents
-              <InfoNote>Release an agreement to show it in the client's account. No email is sent.</InfoNote>
+              <InfoNote>Choose an email invite or the client account. Only one is active. Sign now in the account replaces an email invite. Send email invite replaces account signing.</InfoNote>
             </h2>
           </div>
           <Button variant="outline" size="sm" disabled={refreshing} onClick={() => void onRefresh()}>
@@ -145,7 +151,7 @@ export function SignaturesPanel({
         </div>
         <div className="p-4">
           {templates.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No required documents for this vertical.</p>
+            <p className="text-sm text-muted-foreground">{emptyLabel}</p>
           ) : (
             <ul className="divide-y rounded-lg border">
               {templates.map((template) => {
@@ -162,7 +168,11 @@ export function SignaturesPanel({
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div>
                         <p className="text-sm font-medium">{template.name}</p>
-                        <p className="text-xs text-muted-foreground">{DOCUMENT_STATUS[status]}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {status === "awaiting" && request
+                            ? `${DOCUMENT_STATUS.awaiting} · ${signingMethodLabel(request.signingMethod)}`
+                            : DOCUMENT_STATUS[status]}
+                        </p>
                         {request && status !== "unsent" ? (
                           <p className="text-xs text-muted-foreground">
                             {request.recipientName || request.recipientEmail}
@@ -203,6 +213,36 @@ export function SignaturesPanel({
                         {canEdit && (status === "unsent" || status === "failed") ? (
                           <Button size="sm" onClick={() => openSend(template.id)}>
                             Release
+                          </Button>
+                        ) : null}
+                        {canEdit && status === "awaiting" && request ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={resendingId === request.id}
+                            onClick={() => {
+                              const replacedPortal = request.signingMethod === "portal"
+                              setResendingId(request.id)
+                              void resendSignatureEmail(request.id).then((result) => {
+                                setResendingId(null)
+                                if (!result.ok) {
+                                  toast.error(result.error)
+                                  return
+                                }
+                                toast.success(
+                                  replacedPortal
+                                    ? "Email invite sent. That replaces portal signing."
+                                    : "Email resent.",
+                                )
+                                router.refresh()
+                              })
+                            }}
+                          >
+                            {resendingId === request.id
+                              ? "Sending"
+                              : request.signingMethod === "email"
+                                ? "Resend email"
+                                : "Send email invite"}
                           </Button>
                         ) : null}
                         {canEdit && status === "signed" && request ? (
@@ -389,6 +429,7 @@ function SendDialog({
   const [templateId, setTemplateId] = useState(initialTemplateId || templates[0]?.id || "")
   const [loading, setLoading] = useState(false)
   const [sending, setSending] = useState(false)
+  const [method, setMethod] = useState<SigningMethod>("portal")
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewSignature>> | null>(null)
 
   useEffect(() => {
@@ -407,7 +448,7 @@ function SendDialog({
 
   async function send() {
     setSending(true)
-    const result = await sendForSignature(accountId, templateId)
+    const result = await sendForSignature(accountId, templateId, method)
     setSending(false)
     if (!result.ok) {
       toast.error(result.error)
@@ -416,7 +457,7 @@ function SendDialog({
     if (result.replaced) {
       toast.warning("The previous copy was replaced in the client's account.")
     }
-    toast.success("Released to the account")
+    toast.success(method === "email" ? "Email invite sent" : "Released to the account")
     if (result.warnings.length > 0) toast.message(result.warnings[0])
     onOpenChange(false)
     setPreview(null)
@@ -435,10 +476,23 @@ function SendDialog({
         <DialogHeader>
           <DialogTitle>Release</DialogTitle>
           <DialogDescription>
-            This puts the agreement in the client's account so they can sign it. No email is sent.
+            {method === "email"
+              ? "This emails a signing invite to the sign-in address. The account will not be the way to sign until they choose Sign now."
+              : "This puts the agreement in the client's account so they can sign it. No email is sent."}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
+          <div className="space-y-2">
+            <Label>How they sign</Label>
+            <select
+              value={method}
+              className="flex h-10 w-full rounded-lg border bg-background px-2"
+              onChange={(event) => setMethod(event.target.value === "email" ? "email" : "portal")}
+            >
+              <option value="portal">Show in portal</option>
+              <option value="email">Send email invite</option>
+            </select>
+          </div>
           <div className="space-y-2">
             <Label>Template</Label>
             <select
@@ -497,7 +551,7 @@ function SendDialog({
             }
             onClick={() => void send()}
           >
-            {sending ? "Releasing" : "Release"}
+            {sending ? "Releasing" : method === "email" ? "Send email invite" : "Show in portal"}
           </Button>
         </DialogFooter>
       </DialogContent>

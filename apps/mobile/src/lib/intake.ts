@@ -58,8 +58,10 @@ export function draftProblems(fields: FormField[], intake: IntakeDraft) {
       if (value.length === 0) problems.push({ key: field.key, message: `${field.label} is required.` });
       continue;
     }
-    if (typeof value === "boolean") {
-      if (!value) problems.push({ key: field.key, message: `${field.label} is required.` });
+    if (field.field_type === "boolean" || typeof value === "boolean") {
+      if (typeof value !== "boolean") {
+        problems.push({ key: field.key, message: `${field.label} is required.` });
+      }
       continue;
     }
     if (typeof value !== "string" || !value.trim()) {

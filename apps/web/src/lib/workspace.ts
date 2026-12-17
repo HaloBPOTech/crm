@@ -62,7 +62,9 @@ export async function readWorkspace() {
   const allowed = await listAllowedVerticals(profile)
   const store = await cookies()
   const selectedId = store.get(VERTICAL_COOKIE)?.value
-  const vertical = allowed.find((item) => item.id === selectedId) ?? null
+  const vertical =
+    allowed.find((item) => item.id === selectedId) ??
+    (allowed.length === 1 ? allowed[0] : null)
   return { profile, allowed, vertical }
 }
 

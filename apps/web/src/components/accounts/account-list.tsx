@@ -10,7 +10,7 @@ import {
   useLegacyTable,
   type LegacyColumnDef,
 } from "@tanstack/react-table/legacy"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ArrowUpRight, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { deleteAccount, listAccounts, startDraft } from "@/app/actions/accounts"
@@ -46,6 +46,12 @@ type AccountRow = {
   assignee_id: string | null
   vertical_id: string
   updated_at: string
+  location: {
+    latitude: number
+    longitude: number
+    precision: string | null
+    label: string
+  } | null
 }
 
 export function AccountList({
@@ -64,9 +70,17 @@ export function AccountList({
   const setSearch = useWorkspace((state) => state.setSearch)
   const statusFilter = useWorkspace((state) => state.statusFilter)
   const setStatusFilter = useWorkspace((state) => state.setStatusFilter)
+  const assigneeFilter = useWorkspace((state) => state.assigneeFilter)
+  const setAssigneeFilter = useWorkspace((state) => state.setAssigneeFilter)
+  const setVerticalId = useWorkspace((state) => state.setVerticalId)
   const [creating, setCreating] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<AccountRow | null>(null)
   const [deleting, setDeleting] = useState(false)
+
+  useEffect(() => {
+    if (useWorkspace.getState().verticalId === verticalId) return
+    setVerticalId(verticalId)
+  }, [setVerticalId, verticalId])
 
   const accounts = useQuery({
     queryKey: ["accounts", verticalId],
@@ -88,13 +102,17 @@ export function AccountList({
     const query = search.trim().toLowerCase()
     return (accounts.data ?? []).filter((account) => {
       if (statusFilter && account.status_id !== statusFilter) return false
+      if (assigneeFilter === "unassigned" && account.assignee_id) return false
+      if (assigneeFilter && assigneeFilter !== "unassigned" && account.assignee_id !== assigneeFilter) {
+        return false
+      }
       if (!query) return true
       return [account.full_name, account.phone, account.email, account.state]
         .join(" ")
         .toLowerCase()
         .includes(query)
     })
-  }, [accounts.data, search, statusFilter])
+  }, [accounts.data, assigneeFilter, search, statusFilter])
 
   const columns = useMemo<LegacyColumnDef<AccountRow>[]>(
     () => [
@@ -227,6 +245,19 @@ export function AccountList({
             ...verticalStatuses.map((status) => ({
               value: status.id,
               label: status.label,
+            })),
+          ]}
+        />
+        <ChoiceSelect
+          value={assigneeFilter ?? "all"}
+          onChange={(value) => setAssigneeFilter(value === "all" ? null : value)}
+          placeholder="Assigned"
+          options={[
+            { value: "all", label: "All people" },
+            { value: "unassigned", label: "Unassigned" },
+            ...people.map((person) => ({
+              value: person.id,
+              label: person.full_name,
             })),
           ]}
         />

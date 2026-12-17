@@ -40,7 +40,18 @@ export async function updateSession(request: NextRequest) {
     path.startsWith("/upload") ||
     path.startsWith("/sign/") ||
     path.startsWith("/api/webhooks/") ||
-    path.startsWith("/api/signing/docusign/")
+    path.startsWith("/api/signing/docusign/") ||
+    path === "/api/v1" ||
+    path.startsWith("/api/v1/") ||
+    path === "/api/docs" ||
+    path.startsWith("/api/docs/") ||
+    path === "/view" ||
+    path.startsWith("/view/")
+
+  if (path === "/view" || path.startsWith("/view/")) {
+    supabaseResponse.headers.set("cache-control", "no-store")
+    supabaseResponse.headers.set("referrer-policy", "no-referrer")
+  }
 
   if (!user && !isPublic) {
     const { data: needsSetup } = await supabase.rpc("needs_setup")

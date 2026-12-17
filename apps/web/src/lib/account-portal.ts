@@ -7,6 +7,7 @@ import { organizationPaymentMethods } from "@/lib/payments/stripe"
 import { asChargeStatus, asPaidMethod, type ClientPaymentMethods, type PaidMethod } from "@/lib/payments/money"
 import { refreshProcessingCharges } from "@/lib/payments/settle"
 import { credentialsKey } from "@/lib/signing/credentials"
+import { asSigningMethod, type SigningMethod } from "@/lib/signing/method"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { openAccountPortal, sealAccountPortal } from "@/lib/account-portal-token"
 
@@ -24,6 +25,7 @@ export type CustomerAccount = {
     href: string | null
     hrefLabel: string | null
     embed: boolean
+    signingMethod: SigningMethod
   }[]
   documents: {
     id: string
@@ -120,7 +122,7 @@ export const loadCustomerAccount = cache(async function loadCustomerAccount(): P
       .order("created_at", { ascending: false }),
     admin
       .from("signature_requests")
-      .select("id, status, provider, signing_url, template_snapshot, created_at")
+      .select("id, status, provider, signing_method, signing_url, template_snapshot, created_at")
       .eq("account_id", account.id)
       .neq("status", "superseded")
       .neq("status", "flushed")
@@ -221,6 +223,7 @@ export const loadCustomerAccount = cache(async function loadCustomerAccount(): P
           href: signedFile ? hrefs.get(signedFile.id) ?? null : null,
           hrefLabel: signedFile ? "Open PDF" : null,
           embed: false,
+          signingMethod: asSigningMethod(request.signing_method),
         }
       }
       if (request.status === "failed") {
@@ -232,16 +235,22 @@ export const loadCustomerAccount = cache(async function loadCustomerAccount(): P
           href: null,
           hrefLabel: null,
           embed: false,
+          signingMethod: asSigningMethod(request.signing_method),
         }
       }
+      const signingMethod = asSigningMethod(request.signing_method)
       return {
         id: request.id,
         name,
-        status: "Waiting for your signature",
+        status:
+          signingMethod === "email"
+            ? "Email invite sent. Sign now replaces it."
+            : "Waiting for your signature",
         kind: "waiting" as const,
-        href: request.signing_url,
-        hrefLabel: request.signing_url ? "Sign" : null,
+        href: signingMethod === "portal" ? request.signing_url : null,
+        hrefLabel: signingMethod === "portal" && request.signing_url ? "Sign" : null,
         embed: request.provider === "signnow",
+        signingMethod,
       }
     }),
     documents,

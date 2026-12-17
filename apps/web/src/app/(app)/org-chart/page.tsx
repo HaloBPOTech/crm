@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation"
 import { OrgChart } from "@/components/admin/org-chart"
 import { isManager } from "@/lib/auth"
+import { teamModel } from "@/lib/team-model"
 import { createClient } from "@/lib/supabase/server"
 import { requireWorkspace } from "@/lib/workspace"
 
@@ -8,6 +9,14 @@ export default async function VerticalOrgChartPage() {
   const { profile, vertical } = await requireWorkspace("/org-chart")
   if (profile.role !== "sales" && !isManager(profile.role)) redirect("/")
   const supabase = await createClient()
+  const { data: company } = await supabase
+    .from("organizations")
+    .select("team_model")
+    .eq("id", profile.organization_id)
+    .maybeSingle()
+  if (profile.role === "sales" && teamModel(company?.team_model) === "teams") {
+    redirect(profile.team_lead ? "/my-team" : "/")
+  }
 
   const [tiers, colors, members] = await Promise.all([
     supabase.from("sales_tiers").select("id, name, rank, color_id").order("rank"),

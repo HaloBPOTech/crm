@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { saveAccount } from "@/app/actions/accounts"
 import { refreshSignaturesIfStale } from "@/app/actions/signing"
+import { AccountGroupPanel, type AccountGroupView } from "@/components/accounts/account-group-panel"
+import { AccountSync, type AccountSyncProfile } from "@/components/accounts/account-sync"
 import { AccountOverview } from "@/components/accounts/account-overview"
 import { DocumentsPanel } from "@/components/accounts/documents-panel"
 import { PaymentsPanel } from "@/components/accounts/payments-panel"
@@ -19,6 +21,7 @@ import { ChoiceSelect } from "@/components/choice-select"
 import { scrollingParent, scrollToNode, SectionOutline, stickOffset } from "@/components/section-outline"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { addressFilled, emptyAddress, formatAddress, type StoredAddress, type StructuredAddress } from "@/lib/addresses/model"
 import { accountDisplayName, promotedColumns, type IntakeDraft } from "@/lib/crm"
 import type { AccountCharge, ClientPaymentMethods } from "@/lib/payments/money"
 import type { AccountMediaFile, DefinedMedia, FileAssignment } from "@/lib/media"
@@ -45,8 +48,12 @@ export function AccountWorkspace({
   uploadLink,
   signingTemplates,
   signatureRequests,
+  route,
   charges,
   paymentMethods,
+  addresses: savedAddresses,
+  accountGroup,
+  syncProfiles,
 }: {
   canEdit: boolean
   account: {
@@ -57,6 +64,7 @@ export function AccountWorkspace({
     assignee_id: string | null
     sign_in_email: string | null
   }
+  addresses: Record<string, StoredAddress>
   sections: Section[]
   fields: Field[]
   statuses: { id: string; label: string }[]
@@ -67,20 +75,30 @@ export function AccountWorkspace({
   uploadLink: { url: string } | null
   signingTemplates: { id: string; name: string }[]
   signatureRequests: SignatureRequestRow[]
+  route: { name: string | null; templateName: string | null; summary: string } | null
   charges: AccountCharge[]
   paymentMethods: ClientPaymentMethods
+  accountGroup: AccountGroupView | null
+  syncProfiles: AccountSyncProfile[]
 }) {
   const router = useRouter()
   const loadAccount = useWorkspace((state) => state.loadAccount)
+  const storedAccountId = useWorkspace((state) => state.accountId)
   const draft = useWorkspace((state) => state.draft)
+  const addresses = useWorkspace((state) => state.addresses)
+  const pins = useWorkspace((state) => state.pins)
   const statusId = useWorkspace((state) => state.statusId)
   const assigneeId = useWorkspace((state) => state.assigneeId)
   const dirty = useWorkspace((state) => state.dirty)
   const saveState = useWorkspace((state) => state.saveState)
   const setField = useWorkspace((state) => state.setField)
+  const setAddress = useWorkspace((state) => state.setAddress)
   const moveAnswer = useWorkspace((state) => state.moveAnswer)
   const setStatusId = useWorkspace((state) => state.setStatusId)
   const setAssigneeId = useWorkspace((state) => state.setAssigneeId)
+  const showingStored = storedAccountId === account.id
+  const formAddresses = showingStored ? addresses : addressLines(savedAddresses)
+  const formPins = showingStored ? pins : addressPins(savedAddresses)
   const loadedId = useRef<string | null>(null)
   const signatureRefreshAt = useRef(0)
   const [tab, setTab] = useState<
@@ -90,7 +108,14 @@ export function AccountWorkspace({
   const [activeId, setActiveId] = useState(sections[0]?.id ?? "")
   const sectionKey = sections.map((section) => section.id).join(",")
   const fieldMarks: Record<string, FieldMark> = {}
-  for (const field of fields) fieldMarks[field.id] = fieldMark(draft[field.key])
+  for (const field of fields) {
+    fieldMarks[field.id] =
+      field.field_type === "address"
+        ? addressFilled(formAddresses[field.key])
+          ? "complete"
+          : "pending"
+        : fieldMark(draft[field.key])
+  }
 
   useEffect(() => {
     if (tab !== "signatures") return
@@ -105,10 +130,12 @@ export function AccountWorkspace({
     loadAccount({
       id: account.id,
       intake: account.intake,
+      addresses: addressLines(savedAddresses),
+      pins: addressPins(savedAddresses),
       statusId: account.status_id,
       assigneeId: account.assignee_id,
     })
-  }, [account, loadAccount])
+  }, [account, loadAccount, savedAddresses])
 
   useEffect(() => {
     if (!dirty || !canEdit) return
@@ -121,6 +148,7 @@ export function AccountWorkspace({
         intake: current.draft,
         statusId: current.statusId,
         assigneeId: current.assigneeId,
+        addresses: current.addresses,
       })
       const latest = useWorkspace.getState()
       if (latest.accountId !== current.accountId) return
@@ -129,14 +157,27 @@ export function AccountWorkspace({
         toast.error(result.error)
         return
       }
+      latest.setPins(
+        Object.fromEntries(
+          result.addresses.map((address) => [
+            address.fieldKey,
+            {
+              latitude: address.latitude,
+              longitude: address.longitude,
+              precision: address.precision,
+            },
+          ]),
+        ),
+      )
       latest.markSaved({
         draft: current.draft,
+        addresses: current.addresses,
         statusId: current.statusId,
         assigneeId: current.assigneeId,
       })
     }, 700)
     return () => window.clearTimeout(handle)
-  }, [assigneeId, canEdit, dirty, draft, statusId])
+  }, [addresses, assigneeId, canEdit, dirty, draft, statusId])
 
   useEffect(() => {
     if (tab !== "intake" || intakeView !== "list") return
@@ -245,8 +286,10 @@ export function AccountWorkspace({
             field={field}
             anchorId={`intake-field-${field.id}`}
             value={draft[field.key]}
+            address={formAddresses[field.key] ?? emptyAddress()}
             disabled={!canEdit}
             onChange={(value) => setField(field.key, value)}
+            onAddress={(value) => setAddress(field.key, value)}
           />
         ))}
       </div>
@@ -254,6 +297,13 @@ export function AccountWorkspace({
   }
 
   const filled = Object.values(fieldMarks).filter((mark) => mark === "complete").length
+  const addressFields = fields.filter((field) => field.field_type === "address")
+  const places = [
+    ...addressFields.map((field) => placeFrom(field.key, field.label, formAddresses, formPins)),
+    ...Object.keys(formAddresses)
+      .filter((key) => !addressFields.some((field) => field.key === key))
+      .map((key) => placeFrom(key, "Address", formAddresses, formPins)),
+  ].filter((place) => place.label || place.latitude != null)
 
   return (
     <div className="space-y-6">
@@ -281,9 +331,35 @@ export function AccountWorkspace({
               <ContactFact label="Phone" value={contact.phone} href={contact.phone ? `tel:${contact.phone}` : undefined} />
               <ContactFact label="Email" value={contact.email} href={contact.email ? `mailto:${contact.email}` : undefined} />
               <ContactFact label="State" value={contact.state} />
+              {route ? (
+                <>
+                  <ContactFact label="Route" value={route.name ?? "No match"} />
+                  <ContactFact label="Template" value={route.templateName ?? "None"} />
+                  {route.summary ? <ContactFact label="Routing" value={route.summary} /> : null}
+                </>
+              ) : null}
             </dl>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:w-96 lg:shrink-0">
+            {canEdit ? (
+              <div className="sm:col-span-2">
+                <AccountSync
+                  accountId={account.id}
+                  profiles={syncProfiles}
+                  onApplied={(intake) => {
+                    loadAccount({
+                      id: account.id,
+                      intake,
+                      addresses: formAddresses,
+                      pins: formPins,
+                      statusId,
+                      assigneeId,
+                    })
+                    router.refresh()
+                  }}
+                />
+              </div>
+            ) : null}
             <div className="space-y-2">
               <Label>Status</Label>
               <ChoiceSelect
@@ -313,6 +389,15 @@ export function AccountWorkspace({
           </div>
         </div>
       </section>
+
+      {accountGroup ? (
+        <AccountGroupPanel
+          accountId={account.id}
+          accountName={name}
+          canEdit={canEdit}
+          group={accountGroup}
+        />
+      ) : null}
 
       <Tabs
         value={tab}
@@ -353,6 +438,7 @@ export function AccountWorkspace({
             requests={signatureRequests}
             signInEmail={account.sign_in_email}
             charges={charges}
+            places={places.length > 0 ? places : undefined}
             onOpenIntake={(sectionId) => {
               if (sectionId) jumpTo(sectionId)
               else setTab("intake")
@@ -395,6 +481,9 @@ export function AccountWorkspace({
             files={files}
             templates={signingTemplates}
             requests={signatureRequests}
+            emptyLabel={
+              route?.name ? "No templates are allowed on this route." : "No required documents for this vertical."
+            }
           />
         </TabsContent>
         <TabsContent value="intake" className="pt-4">
@@ -480,6 +569,52 @@ export function AccountWorkspace({
       </Tabs>
     </div>
   )
+}
+
+function addressLines(source: Record<string, StoredAddress>): Record<string, StructuredAddress> {
+  return Object.fromEntries(
+    Object.entries(source).map(([key, value]) => [
+      key,
+      {
+        addressLine1: value.addressLine1,
+        addressLine2: value.addressLine2,
+        city: value.city,
+        state: value.state,
+        postalCode: value.postalCode,
+        countryCode: value.countryCode,
+      },
+    ]),
+  )
+}
+
+function addressPins(source: Record<string, StoredAddress>) {
+  return Object.fromEntries(
+    Object.entries(source).map(([key, value]) => [
+      key,
+      {
+        latitude: value.latitude,
+        longitude: value.longitude,
+        precision: value.precision,
+      },
+    ]),
+  )
+}
+
+function placeFrom(
+  key: string,
+  fallback: string,
+  addresses: Record<string, StructuredAddress>,
+  pins: Record<string, { latitude: number | null; longitude: number | null; precision: string | null }>,
+) {
+  const address = addresses[key] ?? emptyAddress()
+  const pin = pins[key]
+  return {
+    id: key,
+    label: formatAddress(address) || fallback,
+    latitude: pin?.latitude ?? null,
+    longitude: pin?.longitude ?? null,
+    precision: pin?.precision ?? null,
+  }
 }
 
 function ContactFact({

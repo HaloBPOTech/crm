@@ -34,6 +34,13 @@ import {
 } from "@/lib/signing/providers/docusign/client"
 import { docusignSingleSignerError } from "@/lib/signing/providers/docusign/fields"
 import { docusignAuthHost, sealDocuSignState } from "@/lib/signing/providers/docusign/oauth"
+import { asSigningMethod, type SigningMethod } from "@/lib/signing/method"
+import { addressesToIntake, loadAccountAddresses } from "@/lib/addresses/save"
+import {
+  agreementNameFrom,
+  embeddedInviteIdFrom,
+  signingDocuments,
+} from "@/lib/signing/request-documents"
 import { openSigningClient } from "@/lib/signing/providers/open"
 import {
   archiveSignedRequest,
@@ -608,6 +615,21 @@ export async function deleteSigningTemplate(id: string) {
   return { ok: true as const }
 }
 
+async function routeAllowsTemplate(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  routeId: string | null,
+  templateId: string,
+) {
+  if (!routeId) return true
+  const { data } = await supabase
+    .from("route_templates")
+    .select("template_id")
+    .eq("route_id", routeId)
+    .eq("template_id", templateId)
+    .maybeSingle()
+  return Boolean(data)
+}
+
 function accountFields(account: {
   full_name: string
   phone: string
@@ -630,7 +652,7 @@ export async function previewSignature(accountId: string, templateId: string) {
   const supabase = await createClient()
   const { data: account } = await supabase
     .from("accounts")
-    .select("id, vertical_id, full_name, email, sign_in_email, phone, state, intake")
+    .select("id, vertical_id, full_name, email, sign_in_email, phone, state, intake, route_id")
     .eq("id", accountId)
     .maybeSingle()
   if (!account) return { ok: false as const, error: "Account not found." }
@@ -643,11 +665,17 @@ export async function previewSignature(accountId: string, templateId: string) {
     .eq("enabled", true)
     .maybeSingle()
   if (!template) return { ok: false as const, error: "That template is not available." }
+  if (!(await routeAllowsTemplate(supabase, account.route_id, templateId))) {
+    return { ok: false as const, error: "That template is not on this account's route." }
+  }
 
   const documents = parseTemplateDocuments(template.documents)
   if (!documents) return { ok: false as const, error: "This template is not configured correctly." }
 
-  const intake = asIntake(account.intake)
+  const intake = {
+    ...asIntake(account.intake),
+    ...addressesToIntake(await loadAccountAddresses(supabase, account.id)),
+  }
   const fields = accountFields(account)
   const resolved = documents.map((document) => {
     const result = resolveMappings(document.mappings, intake, fields)
@@ -675,18 +703,22 @@ export async function previewSignature(accountId: string, templateId: string) {
   }
 }
 
-export async function sendForSignature(accountId: string, templateId: string) {
+export async function sendForSignature(accountId: string, templateId: string, method: SigningMethod) {
   const profile = await getProfile()
   if (!profile || !canEditSales(profile.role)) {
     return { ok: false as const, error: "You cannot release an agreement." }
   }
+  if (method !== "portal" && method !== "email") {
+    return { ok: false as const, error: "Choose an email invite or the portal." }
+  }
+  const signingMethod = method
   const supabase = await createClient()
   const admin = createAdminClient()
   if (!admin) return { ok: false as const, error: secretKeyMissingMessage() }
 
   const { data: account } = await supabase
     .from("accounts")
-    .select("id, organization_id, vertical_id, full_name, email, sign_in_email, phone, state, intake")
+    .select("id, organization_id, vertical_id, full_name, email, sign_in_email, phone, state, intake, route_id")
     .eq("id", accountId)
     .maybeSingle()
   if (!account) return { ok: false as const, error: "Account not found." }
@@ -716,11 +748,17 @@ export async function sendForSignature(accountId: string, templateId: string) {
     .eq("enabled", true)
     .maybeSingle()
   if (!template) return { ok: false as const, error: "That template is not available." }
+  if (!(await routeAllowsTemplate(supabase, account.route_id, templateId))) {
+    return { ok: false as const, error: "That template is not on this account's route." }
+  }
 
   const documents = parseTemplateDocuments(template.documents)
   if (!documents) return { ok: false as const, error: "This template is not configured correctly." }
 
-  const intake = asIntake(account.intake)
+  const intake = {
+    ...asIntake(account.intake),
+    ...addressesToIntake(await loadAccountAddresses(supabase, account.id)),
+  }
   const fields = accountFields(account)
   const prepared = documents.map((document) => ({
     document,
@@ -765,6 +803,7 @@ export async function sendForSignature(accountId: string, templateId: string) {
       recipient_email: signerEmail,
       status: "creating",
       delivery_status: "pending",
+      signing_method: signingMethod,
       archive_status: "not_ready",
       template_snapshot: snapshot as Json,
       created_by: profile.id,
@@ -790,6 +829,7 @@ export async function sendForSignature(accountId: string, templateId: string) {
       recipientEmail: signerEmail,
       recipientName: account.full_name,
       clientUserId: request.id,
+      mode: signingMethod,
       webhookUrl:
         opened.credentials.provider === "docusign" && appUrl().startsWith("https://")
           ? docusignWebhookUrl(connection.id, opened.credentials.webhookSecret)
@@ -801,13 +841,17 @@ export async function sendForSignature(accountId: string, templateId: string) {
         fields: item.result.fields,
       })),
     })
-    const signingUrl = opened.credentials.provider === "docusign" ? `${appUrl()}/sign/${request.id}` : null
+    const signingUrl =
+      opened.credentials.provider === "docusign" && signingMethod === "portal"
+        ? `${appUrl()}/sign/${request.id}`
+        : null
     const embeddedInviteId =
       "embeddedInviteId" in sent && typeof sent.embeddedInviteId === "string" ? sent.embeddedInviteId : null
 
     const now = new Date().toISOString()
     const pendingUpdate = {
       status: "pending",
+      signing_method: signingMethod,
       external_id: sent.externalId,
       external_metadata: {
         documentIds: sent.documents.map((document) => document.externalDocumentId),
@@ -974,6 +1018,74 @@ export async function retrySignatureArchive(requestId: string) {
   await archiveSignedRequest(admin, request.id)
   revalidateSigning(request.account_id)
   return { ok: true as const }
+}
+
+export async function resendSignatureEmail(requestId: string) {
+  const profile = await getProfile()
+  if (!profile || !canEditSales(profile.role)) {
+    return { ok: false as const, error: "You cannot send this invite." }
+  }
+  const supabase = await createClient()
+  const { data: request } = await supabase
+    .from("signature_requests")
+    .select(
+      "id, account_id, status, provider, external_id, external_metadata, template_snapshot, connection_id, recipient_email, signing_method",
+    )
+    .eq("id", requestId)
+    .maybeSingle()
+  if (!request || request.status !== "pending" || !request.external_id) {
+    return { ok: false as const, error: "This agreement is not waiting for a signature." }
+  }
+  const admin = createAdminClient()
+  if (!admin) return { ok: false as const, error: secretKeyMissingMessage() }
+  const { data: connection } = await admin
+    .from("signing_connections")
+    .select("id, credentials_ciphertext")
+    .eq("id", request.connection_id)
+    .maybeSingle()
+  if (!connection) return { ok: false as const, error: "The signing connection is not available." }
+  const opened = await openSigningClient(admin, connection)
+  if (!opened.client) {
+    return { ok: false as const, error: opened.error || "The signing connection is not available." }
+  }
+
+  try {
+    if (opened.client instanceof SignNowClient) {
+      await opened.client.useEmailInvite({
+        groupId: request.external_id,
+        embeddedInviteId: embeddedInviteIdFrom(request.external_metadata),
+        email: request.recipient_email,
+        subject: agreementNameFrom(request.template_snapshot),
+        documents: signingDocuments(request.external_metadata, request.template_snapshot),
+      })
+    } else if (opened.client instanceof DocuSignClient) {
+      await opened.client.resendEmailInvite(request.external_id)
+    } else {
+      return { ok: false as const, error: "The signing connection is not available." }
+    }
+  } catch (error) {
+    return { ok: false as const, error: sanitizeProviderError(error) }
+  }
+
+  const metadata =
+    request.external_metadata &&
+    typeof request.external_metadata === "object" &&
+    !Array.isArray(request.external_metadata)
+      ? { ...request.external_metadata, embeddedInviteId: null }
+      : { embeddedInviteId: null }
+  const { error } = await admin
+    .from("signature_requests")
+    .update({
+      signing_method: "email",
+      signing_url: null,
+      external_metadata: metadata as Json,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", request.id)
+    .eq("status", "pending")
+  if (error) return { ok: false as const, error: explainError(error.message) }
+  revalidateSigning(request.account_id)
+  return { ok: true as const, replacedPortal: asSigningMethod(request.signing_method) === "portal" }
 }
 
 export type { FieldMapping }

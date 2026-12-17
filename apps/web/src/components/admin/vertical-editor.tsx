@@ -7,7 +7,6 @@ import { ChevronDown, ChevronUp, Ellipsis, GripVertical } from "lucide-react"
 import { toast } from "sonner"
 import {
   addDocumentType,
-  updateVerticalBrand,
   addField,
   addSection,
   addStatus,
@@ -23,6 +22,8 @@ import {
   updateDocumentType,
   updateField,
   updateStatus,
+  updateTeamModel,
+  updateVerticalBrand,
 } from "@/app/actions/admin"
 import { IntakeCards, IntakeViewToggle, type IntakeView } from "@/components/accounts/intake-cards"
 import { ColorsManager } from "@/components/admin/colors-manager"
@@ -37,6 +38,10 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { AccountGroupEditor, type AccountRelationship } from "@/components/admin/account-group-editor"
+import { ApiAccessEditor, type ApiKeyRow, type ApiPerson } from "@/components/admin/api-access-editor"
+import { SyncProfilesEditor } from "@/components/admin/sync-profiles-editor"
+import { RoutesEditor } from "@/components/admin/routes-editor"
 import { SigningTemplatesTab } from "@/components/admin/signing-templates-tab"
 import {
   Table,
@@ -47,6 +52,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import type { RouteView } from "@/lib/routes/model"
+import type { TeamModel } from "@/lib/team-model"
 import type { SigningTemplateDocument } from "@/lib/signing/mapping"
 import { FIELD_TYPES, asOptions } from "@/lib/crm"
 import type { FieldType, Json } from "@/lib/database.types"
@@ -132,6 +139,54 @@ function BrandForm({ verticalId, brandName }: { verticalId: string; brandName: s
   )
 }
 
+function TeamModelForm({ model }: { model: TeamModel }) {
+  const router = useRouter()
+  const [value, setValue] = useState<TeamModel>(model)
+  const [pending, setPending] = useState(false)
+
+  return (
+    <form
+      className="rounded-xl border bg-card px-5 py-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        setPending(true)
+        void updateTeamModel(value).then((result) => {
+          setPending(false)
+          if (!result.ok) {
+            toast.error(result.error)
+            return
+          }
+          toast.success("Team model saved")
+          router.refresh()
+        })
+      }}
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex items-center gap-1.5">
+            <Label>Team model</Label>
+            <InfoNote>
+              This applies to the whole company. Tiers keep the current reporting rules. Teams let a team lead add people directly under them.
+            </InfoNote>
+          </div>
+          <ChoiceSelect
+            value={value}
+            onChange={(next) => setValue(next === "teams" ? "teams" : "tiers")}
+            placeholder="Team model"
+            options={[
+              { value: "tiers", label: "Tiers" },
+              { value: "teams", label: "Teams" },
+            ]}
+          />
+        </div>
+        <Button type="submit" disabled={pending || value === model}>
+          {pending ? "Saving" : "Save"}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 export function VerticalEditor({
   vertical,
   statuses,
@@ -143,11 +198,17 @@ export function VerticalEditor({
   listValues,
   signingFields,
   lawFirms,
+  relationships,
   signingConnections,
   signingTemplates,
+  apiPeople,
+  apiKeys,
+  syncProfiles,
+  routes,
+  teamModel,
   back,
 }: {
-  vertical: { id: string; name: string; brandName: string }
+  vertical: { id: string; name: string; brandName: string; relationshipLabel: string }
   statuses: Status[]
   sections: Section[]
   fields: Field[]
@@ -157,6 +218,32 @@ export function VerticalEditor({
   listValues: { id: string; listId: string; value: string }[]
   signingFields: { id: string; name: string }[]
   lawFirms: { id: string; name: string }[]
+  relationships: AccountRelationship[]
+  apiPeople: ApiPerson[]
+  apiKeys: ApiKeyRow[]
+  syncProfiles: {
+    id: string
+    name: string
+    enabled: boolean
+    method: "GET" | "POST" | "PUT" | "PATCH"
+    urlTemplate: string
+    contentType: "none" | "json" | "form"
+    timeoutMs: number
+    headers: { key: string; value: string }[]
+    query: { key: string; value: string }[]
+    bodyTemplate: string
+    authType: "none" | "bearer" | "basic" | "api-key-header" | "api-key-query"
+    authKeyName: string
+    authUsername: string
+    hasSecret: boolean
+    extractors: { key: string; selector: string; fallback: string }[]
+    mappings: {
+      sourceKey: string
+      fieldKey: string
+      overwrite: "only_empty" | "always"
+      transform: "direct" | "trim" | "upper" | "lower"
+    }[]
+  }[]
   signingConnections: { id: string; name: string; enabled: boolean; provider: string }[]
   signingTemplates: {
     id: string
@@ -166,6 +253,8 @@ export function VerticalEditor({
     enabled: boolean
     documents: SigningTemplateDocument[]
   }[]
+  routes: RouteView[]
+  teamModel: TeamModel
   back?: { href: string; label: string }
 }) {
   return (
@@ -176,14 +265,19 @@ export function VerticalEditor({
         </Link>
       ) : null}
       <BrandForm verticalId={vertical.id} brandName={vertical.brandName} />
+      <TeamModelForm model={teamModel} />
       <Tabs defaultValue="statuses">
-        <TabsList>
+        <TabsList className="h-auto! max-w-full flex-wrap justify-start">
           <TabsTrigger value="statuses">Statuses</TabsTrigger>
           <TabsTrigger value="intake">Intake</TabsTrigger>
           <TabsTrigger value="documents">Documents & media</TabsTrigger>
           <TabsTrigger value="signing">Signing</TabsTrigger>
+          <TabsTrigger value="routes">Routes</TabsTrigger>
           <TabsTrigger value="colors">Colors</TabsTrigger>
           <TabsTrigger value="lists">Lists</TabsTrigger>
+          <TabsTrigger value="account-group">Account group</TabsTrigger>
+          <TabsTrigger value="api">API</TabsTrigger>
+          <TabsTrigger value="sync">Sync</TabsTrigger>
         </TabsList>
         <TabsContent value="statuses" className="pt-4">
           <StatusesTab verticalId={vertical.id} statuses={statuses} />
@@ -211,11 +305,41 @@ export function VerticalEditor({
             fields={fields.map((field) => ({ key: field.key, label: field.label }))}
           />
         </TabsContent>
+        <TabsContent value="routes" className="pt-4">
+          <RoutesEditor
+            verticalId={vertical.id}
+            routes={routes}
+            templates={signingTemplates.map((template) => ({
+              id: template.id,
+              name: template.name,
+              enabled: template.enabled,
+            }))}
+          />
+        </TabsContent>
         <TabsContent value="colors" className="pt-4">
           <ColorsManager verticalId={vertical.id} colors={colors} />
         </TabsContent>
         <TabsContent value="lists" className="pt-4">
           <ListsManager verticalId={vertical.id} lists={lists} values={listValues} />
+        </TabsContent>
+        <TabsContent value="account-group" className="pt-4">
+          <AccountGroupEditor
+            verticalId={vertical.id}
+            relationshipLabel={vertical.relationshipLabel}
+            relationships={relationships}
+          />
+        </TabsContent>
+        <TabsContent value="api" className="pt-4">
+          <ApiAccessEditor verticalId={vertical.id} people={apiPeople} keys={apiKeys} />
+        </TabsContent>
+        <TabsContent value="sync" className="pt-4">
+          <SyncProfilesEditor
+            verticalId={vertical.id}
+            profiles={syncProfiles}
+            fields={fields
+              .filter((field) => field.field_type !== "address" && !field.multiple)
+              .map((field) => ({ key: field.key, label: field.label }))}
+          />
         </TabsContent>
       </Tabs>
     </div>

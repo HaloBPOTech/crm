@@ -15,6 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
+import { emptyAddress, type StructuredAddress, type StoredAddress } from "@/lib/addresses/model"
 import {
   accountDisplayName,
   draftProblems,
@@ -27,6 +28,7 @@ export function DraftForm({
   sections,
   fields,
   statuses,
+  addresses: savedAddresses,
 }: {
   canEdit: boolean
   draft: {
@@ -37,20 +39,45 @@ export function DraftForm({
   sections: { id: string; title: string; position: number }[]
   fields: IntakeField[]
   statuses: { id: string; label: string }[]
+  addresses: Record<string, StoredAddress>
 }) {
   const router = useRouter()
   const [intake, setIntake] = useState(draft.intake)
+  const [addresses, setAddresses] = useState<Record<string, StructuredAddress>>(() =>
+    Object.fromEntries(
+      Object.entries(savedAddresses).map(([key, value]) => [
+        key,
+        {
+          addressLine1: value.addressLine1,
+          addressLine2: value.addressLine2,
+          city: value.city,
+          state: value.state,
+          postalCode: value.postalCode,
+          countryCode: value.countryCode,
+        },
+      ]),
+    ),
+  )
   const [statusId, setStatusId] = useState(draft.status_id)
   const [dirty, setDirty] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const problems = draftProblems(fields, intake)
+  const problems = draftProblems(
+    fields.map((field) => ({
+      key: field.key,
+      label: field.label,
+      required: field.required,
+      fieldType: field.field_type,
+    })),
+    intake,
+    addresses,
+  )
   const name = accountDisplayName(intake, "New account")
 
   useEffect(() => {
     if (!dirty || !canEdit) return
     const handle = window.setTimeout(async () => {
-      const result = await saveDraft({ id: draft.id, intake, statusId })
+      const result = await saveDraft({ id: draft.id, intake, statusId, addresses })
       if (!result.ok) {
         toast.error(result.error)
         return
@@ -58,11 +85,20 @@ export function DraftForm({
       setDirty(false)
     }, 700)
     return () => window.clearTimeout(handle)
-  }, [canEdit, dirty, draft.id, intake, statusId])
+  }, [addresses, canEdit, dirty, draft.id, intake, statusId])
 
   function errorFor(key: string) {
     const problem = problems.find((item) => item.key === key)
     if (!problem) return null
+    const field = fields.find((item) => item.key === key)
+    if (field?.field_type === "address") {
+      const address = addresses[key]
+      const started = Boolean(
+        address &&
+          (address.addressLine1 || address.addressLine2 || address.city || address.state || address.postalCode),
+      )
+      return attempted || started ? problem.message : null
+    }
     const value = intake[key]
     const started = typeof value === "string" && value.length > 0
     return attempted || started ? problem.message : null
@@ -72,7 +108,7 @@ export function DraftForm({
     setAttempted(true)
     if (problems.length > 0 || !canEdit) return
     setConfirming(true)
-    const saved = await saveDraft({ id: draft.id, intake, statusId })
+    const saved = await saveDraft({ id: draft.id, intake, statusId, addresses })
     if (!saved.ok) {
       setConfirming(false)
       toast.error(saved.error)
@@ -151,10 +187,15 @@ export function DraftForm({
                   key={field.id}
                   field={field}
                   value={intake[field.key]}
+                  address={addresses[field.key] ?? emptyAddress()}
                   disabled={!canEdit}
                   error={errorFor(field.key)}
                   onChange={(value) => {
                     setIntake((current) => ({ ...current, [field.key]: value }))
+                    setDirty(true)
+                  }}
+                  onAddress={(value) => {
+                    setAddresses((current) => ({ ...current, [field.key]: value }))
                     setDirty(true)
                   }}
                 />

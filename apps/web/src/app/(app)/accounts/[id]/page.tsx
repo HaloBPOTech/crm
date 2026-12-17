@@ -37,8 +37,12 @@ export default async function AccountPage({
       uploadLink={data.uploadLink}
       signingTemplates={data.signingTemplates}
       signatureRequests={data.signatureRequests}
+      route={data.route}
       charges={data.charges}
       paymentMethods={data.paymentMethods}
+      addresses={data.addresses}
+      accountGroup={data.accountGroup}
+      syncProfiles={data.syncProfiles}
     />
   )
 }

@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ROLE_LABELS } from "@/lib/crm"
 import type { UserRole } from "@/lib/database.types"
+import type { TeamModel } from "@/lib/team-model"
 
 type Tier = { id: string; name: string; rank: number }
 type Vertical = { id: string; name: string }
@@ -30,6 +31,7 @@ type Person = {
   role: UserRole
   sales_tier_id: string | null
   reports_to: string | null
+  team_lead: boolean
   verticalIds: string[]
 }
 
@@ -41,6 +43,7 @@ const emptyForm = {
   role: "sales" as UserRole,
   salesTierId: null as string | null,
   reportsTo: null as string | null,
+  teamLead: false,
   verticalIds: [] as string[],
 }
 
@@ -51,6 +54,7 @@ export function TeamManager({
   serviceRoleReady,
   actorRole,
   activeVerticalId,
+  teamModel,
   heading = "Team",
   lede = "Roles decide what someone can open. Sales tiers decide whose accounts they can see.",
   variant = "tree",
@@ -61,6 +65,7 @@ export function TeamManager({
   serviceRoleReady: boolean
   actorRole: UserRole
   activeVerticalId: string | null
+  teamModel: TeamModel
   heading?: string
   lede?: string
   variant?: "tree" | "roster"
@@ -72,8 +77,10 @@ export function TeamManager({
   const orderedTiers = [...tiers].sort((a, b) => a.rank - b.rank)
   const topRank = orderedTiers[0]?.rank
   const selectedTier = orderedTiers.find((tier) => tier.id === form.salesTierId)
+  const teams = teamModel === "teams"
   const managers = people.filter((person) => {
     if (person.role !== "sales" || person.id === form.id) return false
+    if (teams) return person.team_lead
     const tier = orderedTiers.find((item) => item.id === person.sales_tier_id)
     if (!tier || !selectedTier) return false
     return tier.rank < selectedTier.rank
@@ -86,12 +93,14 @@ export function TeamManager({
     }))
   }, [orderedTiers, people])
 
+  const sales = people.filter((person) => person.role === "sales")
+
   const others = people.filter((person) => person.role !== "sales")
 
   function openCreate() {
     setForm({
       ...emptyForm,
-      salesTierId: orderedTiers.at(-1)?.id ?? null,
+      salesTierId: teams ? null : orderedTiers.at(-1)?.id ?? null,
       verticalIds: activeVerticalId ? [activeVerticalId] : [],
     })
     setOpen(true)
@@ -106,6 +115,7 @@ export function TeamManager({
       role: person.role,
       salesTierId: person.sales_tier_id,
       reportsTo: person.reports_to,
+      teamLead: person.team_lead,
       verticalIds: person.verticalIds,
     })
     setOpen(true)
@@ -121,7 +131,8 @@ export function TeamManager({
       password: form.password || undefined,
       role: form.role,
       salesTierId: form.salesTierId,
-      reportsTo: selectedTier?.rank === topRank ? null : form.reportsTo,
+      reportsTo: teams || selectedTier?.rank !== topRank ? form.reportsTo : null,
+      teamLead: form.role === "sales" ? form.teamLead : false,
       verticalIds: form.verticalIds,
     })
     setPending(false)
@@ -179,6 +190,7 @@ export function TeamManager({
                   person={person}
                   verticals={verticals}
                   tiers={orderedTiers}
+                  teams={teams}
                   onEdit={openEdit}
                 />
               </li>
@@ -187,18 +199,31 @@ export function TeamManager({
         </ul>
       ) : (
         <div className="space-y-5">
-          {grouped.map(({ tier, people: members }) => (
-            <section key={tier.id} className="space-y-2">
-              <h2 className="text-sm font-medium">{tier.name}</h2>
-              {members.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Nobody on this tier yet.</p>
+          {teams ? (
+            <section className="space-y-2">
+              <h2 className="text-sm font-medium">Sales</h2>
+              {sales.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No sales people yet.</p>
               ) : (
-                members.map((person) => (
-                  <PersonRow key={person.id} person={person} people={people} onEdit={openEdit} />
+                sales.map((person) => (
+                  <PersonRow key={person.id} person={person} people={people} teams onEdit={openEdit} />
                 ))
               )}
             </section>
-          ))}
+          ) : (
+            grouped.map(({ tier, people: members }) => (
+              <section key={tier.id} className="space-y-2">
+                <h2 className="text-sm font-medium">{tier.name}</h2>
+                {members.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Nobody on this tier yet.</p>
+                ) : (
+                  members.map((person) => (
+                    <PersonRow key={person.id} person={person} people={people} onEdit={openEdit} />
+                  ))
+                )}
+              </section>
+            ))
+          )}
           <section className="space-y-2">
             <h2 className="text-sm font-medium">Admin and accounting</h2>
             {others.length === 0 ? (
@@ -217,7 +242,9 @@ export function TeamManager({
           <DialogHeader>
             <DialogTitle>{form.id ? "Edit person" : "Add person"}</DialogTitle>
             <DialogDescription>
-              Sales users need a tier. Everyone else uses their role only.
+              {teams
+                ? "Sales people report to a team lead. Everyone else uses their role only."
+                : "Sales users need a tier. Everyone else uses their role only."}
             </DialogDescription>
           </DialogHeader>
           <form className="space-y-3" onSubmit={onSave}>
@@ -281,6 +308,36 @@ export function TeamManager({
               />
             </div>
             {form.role === "sales" ? (
+              teams ? (
+                <>
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={form.teamLead}
+                      onCheckedChange={(checked) =>
+                        setForm({ ...form, teamLead: checked === true })
+                      }
+                    />
+                    Team lead
+                  </label>
+                  <div className="space-y-2">
+                    <Label>Reports to</Label>
+                    <ChoiceSelect
+                      value={form.reportsTo ?? "none"}
+                      onChange={(reportsTo) =>
+                        setForm({ ...form, reportsTo: reportsTo === "none" ? null : reportsTo })
+                      }
+                      placeholder="Team lead"
+                      options={[
+                        { value: "none", label: "No one" },
+                        ...managers.map((person) => ({
+                          value: person.id,
+                          label: person.full_name,
+                        })),
+                      ]}
+                    />
+                  </div>
+                </>
+              ) : (
               <>
                 <div className="space-y-2">
                   <Label>Tier</Label>
@@ -311,6 +368,7 @@ export function TeamManager({
                   </div>
                 ) : null}
               </>
+              )
             ) : null}
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Verticals</legend>
@@ -358,11 +416,13 @@ function RosterRow({
   person,
   verticals,
   tiers,
+  teams,
   onEdit,
 }: {
   person: Person
   verticals: Vertical[]
   tiers: Tier[]
+  teams: boolean
   onEdit: (person: Person) => void
 }) {
   const tier = tiers.find((item) => item.id === person.sales_tier_id)
@@ -391,7 +451,11 @@ function RosterRow({
           {places.map((vertical) => (
             <li key={vertical.id} className="text-sm">
               {vertical.name}
-              {person.role === "sales" ? ` · ${tier?.name ?? "No tier"}` : ""}
+              {person.role === "sales"
+                ? teams
+                  ? ` · ${person.team_lead ? "Team lead" : "Sales"}`
+                  : ` · ${tier?.name ?? "No tier"}`
+                : ""}
             </li>
           ))}
         </ul>
@@ -403,13 +467,20 @@ function RosterRow({
 function PersonRow({
   person,
   people,
+  teams = false,
   onEdit,
 }: {
   person: Person
   people: Person[]
+  teams?: boolean
   onEdit: (person: Person) => void
 }) {
   const manager = people.find((item) => item.id === person.reports_to)
+  const salesLabel = teams
+    ? person.team_lead
+      ? "Team lead"
+      : "Sales"
+    : null
   return (
     <button
       type="button"
@@ -422,9 +493,9 @@ function PersonRow({
       </span>
       <span className="text-xs text-muted-foreground">
         {person.role === "sales"
-          ? manager
-            ? `Reports to ${manager.full_name}`
-            : "Top of the tree"
+          ? [salesLabel, manager ? `Reports to ${manager.full_name}` : teams ? "No one above" : "Top of the tree"]
+              .filter(Boolean)
+              .join(" · ")
           : ROLE_LABELS[person.role]}
       </span>
     </button>

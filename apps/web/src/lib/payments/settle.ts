@@ -2,13 +2,17 @@ import { revalidatePath } from "next/cache"
 import { retrieveCheckoutSession, type CheckoutSession } from "@/lib/payments/stripe"
 import { createAdminClient } from "@/lib/supabase/admin"
 
-function refresh(accountId: string) {
+function refresh(accountId: string, revalidate: boolean) {
+  if (!revalidate) return
   revalidatePath(`/accounts/${accountId}`)
   revalidatePath("/account")
   revalidatePath("/account/payments")
 }
 
-export async function applyCheckoutSession(session: CheckoutSession) {
+export async function applyCheckoutSession(
+  session: CheckoutSession,
+  options?: { revalidate?: boolean },
+) {
   const chargeId = session.metadata?.charge_id
   const accountId = session.metadata?.account_id
   if (!chargeId || !accountId) return { ok: false as const, error: "Payment is missing its charge." }
@@ -51,7 +55,7 @@ export async function applyCheckoutSession(session: CheckoutSession) {
       .eq("id", charge.id)
       .in("status", ["due", "processing"])
     if (error) return { ok: false as const, error: "The payment could not be recorded." }
-    refresh(accountId)
+    refresh(accountId, options?.revalidate === true)
     return { ok: true as const }
   }
 
@@ -66,7 +70,7 @@ export async function applyCheckoutSession(session: CheckoutSession) {
       .eq("id", charge.id)
       .eq("status", "processing")
     if (error) return { ok: false as const, error: "The payment could not be recorded." }
-    refresh(accountId)
+    refresh(accountId, options?.revalidate === true)
     return { ok: true as const }
   }
 
@@ -81,13 +85,16 @@ export async function applyCheckoutSession(session: CheckoutSession) {
       .eq("id", charge.id)
       .eq("status", "due")
     if (error) return { ok: false as const, error: "The payment could not be recorded." }
-    refresh(accountId)
+    refresh(accountId, options?.revalidate === true)
   }
 
   return { ok: true as const }
 }
 
-export async function failCheckoutSession(session: CheckoutSession) {
+export async function failCheckoutSession(
+  session: CheckoutSession,
+  options?: { revalidate?: boolean },
+) {
   const chargeId = session.metadata?.charge_id
   const accountId = session.metadata?.account_id
   if (!chargeId || !accountId) return
@@ -103,16 +110,16 @@ export async function failCheckoutSession(session: CheckoutSession) {
     .eq("id", chargeId)
     .eq("account_id", accountId)
     .eq("status", "processing")
-  if (!error) refresh(accountId)
+  if (!error) refresh(accountId, options?.revalidate === true)
 }
 
 export async function handleStripeCheckoutEvent(type: string, session: CheckoutSession) {
   if (type === "checkout.session.async_payment_failed") {
-    await failCheckoutSession(session)
+    await failCheckoutSession(session, { revalidate: true })
     return
   }
   if (type === "checkout.session.completed" || type === "checkout.session.async_payment_succeeded") {
-    await applyCheckoutSession(session)
+    await applyCheckoutSession(session, { revalidate: true })
   }
 }
 

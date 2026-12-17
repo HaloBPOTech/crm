@@ -42,6 +42,119 @@ export async function updateVerticalBrand(verticalId: string, brandName: string)
   return { ok: true as const }
 }
 
+export async function updateRelationshipLabel(verticalId: string, label: string) {
+  const { profile, error } = await requireManager()
+  if (!profile) return { ok: false as const, error }
+  const trimmed = label.trim().slice(0, 80)
+  if (!trimmed) return { ok: false as const, error: "Name the list." }
+
+  const supabase = await createClient()
+  const { error: updateError } = await supabase
+    .from("verticals")
+    .update({ relationship_label: trimmed })
+    .eq("id", verticalId)
+    .eq("organization_id", profile.organization_id)
+  if (updateError) return { ok: false as const, error: explainError(updateError.message) }
+  revalidateVerticalEditor(verticalId)
+  return { ok: true as const }
+}
+
+export async function addRelationship(
+  verticalId: string,
+  label: string,
+  role: "co_primary" | "sub",
+) {
+  const { profile, error } = await requireManager()
+  if (!profile) return { ok: false as const, error }
+  const trimmed = label.trim().slice(0, 80)
+  if (!trimmed) return { ok: false as const, error: "Name the entry." }
+  if (role !== "co_primary" && role !== "sub") {
+    return { ok: false as const, error: "Choose co-primary or sub." }
+  }
+
+  const supabase = await createClient()
+  const { count } = await supabase
+    .from("account_relationships")
+    .select("id", { count: "exact", head: true })
+    .eq("vertical_id", verticalId)
+  const { error: insertError } = await supabase.from("account_relationships").insert({
+    organization_id: profile.organization_id,
+    vertical_id: verticalId,
+    label: trimmed,
+    role,
+    position: count ?? 0,
+  })
+  if (insertError) return { ok: false as const, error: explainError(insertError.message) }
+  revalidateVerticalEditor(verticalId)
+  return { ok: true as const }
+}
+
+export async function updateRelationship(
+  id: string,
+  verticalId: string,
+  patch: { label?: string; role?: "co_primary" | "sub" },
+) {
+  const { profile, error } = await requireManager()
+  if (!profile) return { ok: false as const, error }
+  const next: { label?: string; role?: "co_primary" | "sub" } = {}
+  if (patch.label !== undefined) {
+    const trimmed = patch.label.trim().slice(0, 80)
+    if (!trimmed) return { ok: false as const, error: "Name the entry." }
+    next.label = trimmed
+  }
+  if (patch.role !== undefined) {
+    if (patch.role !== "co_primary" && patch.role !== "sub") {
+      return { ok: false as const, error: "Choose co-primary or sub." }
+    }
+    next.role = patch.role
+  }
+
+  const supabase = await createClient()
+  const { error: updateError } = await supabase
+    .from("account_relationships")
+    .update(next)
+    .eq("id", id)
+    .eq("vertical_id", verticalId)
+  if (updateError) return { ok: false as const, error: explainError(updateError.message) }
+  revalidateVerticalEditor(verticalId)
+  return { ok: true as const }
+}
+
+export async function deleteRelationship(id: string, verticalId: string) {
+  const { profile, error } = await requireManager()
+  if (!profile) return { ok: false as const, error }
+  const supabase = await createClient()
+  const { error: deleteError } = await supabase
+    .from("account_relationships")
+    .delete()
+    .eq("id", id)
+    .eq("vertical_id", verticalId)
+  if (deleteError) {
+    if (deleteError.message.includes("account_group_members")) {
+      return { ok: false as const, error: "An account in a group still uses this entry." }
+    }
+    return { ok: false as const, error: explainError(deleteError.message) }
+  }
+  revalidateVerticalEditor(verticalId)
+  return { ok: true as const }
+}
+
+export async function reorderRelationships(verticalId: string, orderedIds: string[]) {
+  const { profile, error } = await requireManager()
+  if (!profile) return { ok: false as const, error }
+  const supabase = await createClient()
+  for (const [position, id] of orderedIds.entries()) {
+    const { error: updateError } = await supabase
+      .from("account_relationships")
+      .update({ position })
+      .eq("id", id)
+      .eq("vertical_id", verticalId)
+    if (updateError) return { ok: false as const, error: explainError(updateError.message) }
+  }
+  revalidateVerticalEditor(verticalId)
+  return { ok: true as const }
+}
+
 export async function createVertical(name: string) {
   const { profile, error } = await requireManager()
   if (!profile) return { ok: false as const, error }
@@ -699,6 +812,25 @@ export async function reorderTiers(orderedIds: string[]) {
   return { ok: true as const }
 }
 
+export async function updateTeamModel(model: "tiers" | "teams") {
+  const { profile, error } = await requireManager()
+  if (!profile) return { ok: false as const, error }
+  if (model !== "tiers" && model !== "teams") {
+    return { ok: false as const, error: "Choose tiers or teams." }
+  }
+  const supabase = await createClient()
+  const { error: rpcError } = await supabase.rpc("set_team_model", { p_model: model })
+  if (rpcError) return { ok: false as const, error: explainError(rpcError.message) }
+  revalidatePath("/configuration")
+  revalidatePath("/admin/team")
+  revalidatePath("/admin/users")
+  revalidatePath("/admin/tiers")
+  revalidatePath("/org-chart")
+  revalidatePath("/my-team")
+  revalidatePath("/")
+  return { ok: true as const }
+}
+
 export async function saveTeamMember(input: {
   id?: string
   fullName: string
@@ -707,6 +839,7 @@ export async function saveTeamMember(input: {
   role: UserRole
   salesTierId: string | null
   reportsTo: string | null
+  teamLead: boolean
   verticalIds: string[]
 }) {
   const { profile, error } = await requireManager()
@@ -754,6 +887,7 @@ export async function saveTeamMember(input: {
       role: input.role,
       sales_tier_id: input.role === "sales" ? input.salesTierId : null,
       reports_to: input.role === "sales" ? input.reportsTo : null,
+      team_lead: input.role === "sales" ? input.teamLead : false,
     })
     if (insertError) {
       await admin.auth.admin.deleteUser(userId)
@@ -782,6 +916,7 @@ export async function saveTeamMember(input: {
         role: input.role,
         sales_tier_id: input.role === "sales" ? input.salesTierId : null,
         reports_to: input.role === "sales" ? input.reportsTo : null,
+        team_lead: input.role === "sales" ? input.teamLead : false,
       })
       .eq("id", userId)
     if (updateError) {
@@ -813,6 +948,7 @@ export async function saveTeamMember(input: {
   revalidatePath("/admin/users")
   revalidatePath("/admin/users/chart")
   revalidatePath("/org-chart")
+  revalidatePath("/my-team")
   return { ok: true as const }
 }
 

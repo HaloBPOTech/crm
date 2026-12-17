@@ -1,7 +1,9 @@
 "use client"
 
 import { useState } from "react"
+import { AddressInput } from "@/components/accounts/address-input"
 import { fieldMark } from "@/components/accounts/intake-diff"
+import { emptyAddress, type StructuredAddress } from "@/lib/addresses/model"
 import { ChoiceSelect } from "@/components/choice-select"
 import { StatusDot } from "@/components/section-outline"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -26,22 +28,38 @@ export type IntakeField = {
 export function FieldControl({
   field,
   value,
+  address,
   disabled,
   error,
   anchorId,
   onChange,
+  onAddress,
 }: {
   field: IntakeField
   value: IntakeDraft[string] | undefined
+  address?: StructuredAddress
   disabled: boolean
   error?: string | null
   anchorId?: string
   onChange: (value: IntakeDraft[string]) => void
+  onAddress?: (value: StructuredAddress) => void
 }) {
+  const [localAddress, setLocalAddress] = useState(emptyAddress)
+  if (field.field_type === "address") {
+    return (
+      <AddressInput
+        id={anchorId ?? field.id}
+        label={field.label}
+        required={field.required}
+        value={address ?? localAddress}
+        disabled={disabled}
+        error={error}
+        onChange={onAddress ?? setLocalAddress}
+      />
+    )
+  }
   const wide =
-    field.field_type === "textarea" ||
-    field.field_type === "boolean" ||
-    (field.field_type === "select" && field.multiple)
+    field.field_type === "textarea" || (field.field_type === "select" && field.multiple)
   const text = typeof value === "string" ? value : ""
   const selected = Array.isArray(value) ? value : []
   const options = asOptions(field.options)
@@ -49,22 +67,7 @@ export function FieldControl({
 
   return (
     <div id={anchorId} className={wide ? "space-y-2 sm:col-span-2" : "space-y-2"}>
-      {field.field_type === "boolean" ? (
-        <label className="flex items-center gap-3 text-sm">
-          <Checkbox
-            checked={value === true}
-            disabled={disabled}
-            onCheckedChange={(checked) => onChange(checked === true)}
-          />
-          <span className="flex items-center gap-2">
-            <StatusDot mark={mark} />
-            <span>
-              {field.label}
-              {field.required ? " *" : ""}
-            </span>
-          </span>
-        </label>
-      ) : field.field_type === "select" && field.multiple ? (
+      {field.field_type === "select" && field.multiple ? (
         <>
           <Label className="flex items-center gap-2">
             <StatusDot mark={mark} />
@@ -114,6 +117,17 @@ export function FieldControl({
                 value: option,
                 label: option,
               }))}
+            />
+          ) : field.field_type === "boolean" ? (
+            <ChoiceSelect
+              value={booleanChoice(value)}
+              disabled={disabled}
+              placeholder="Choose"
+              onChange={(next) => onChange(next === "yes")}
+              options={[
+                { value: "yes", label: "Yes" },
+                { value: "no", label: "No" },
+              ]}
             />
           ) : (
             <Input
@@ -190,6 +204,16 @@ function ChoiceList({
       </div>
     </div>
   )
+}
+
+function booleanChoice(value: IntakeDraft[string] | undefined) {
+  if (value === true) return "yes"
+  if (value === false) return "no"
+  if (typeof value !== "string") return null
+  const normalized = value.trim().toLowerCase()
+  if (["true", "yes", "y", "1"].includes(normalized)) return "yes"
+  if (["false", "no", "n", "0"].includes(normalized)) return "no"
+  return null
 }
 
 function inputType(fieldType: FieldType) {

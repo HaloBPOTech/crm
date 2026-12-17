@@ -17,6 +17,7 @@ export type FieldType =
   | "textarea"
   | "select"
   | "boolean"
+  | "address"
 
 type Table<T extends Record<string, unknown>> = {
   Row: T
@@ -32,6 +33,7 @@ export type Database = {
         id: string
         name: string
         slug: string
+        team_model: string
         created_at: string
       }>
       sales_tiers: Table<{
@@ -75,6 +77,7 @@ export type Database = {
         role: UserRole
         sales_tier_id: string | null
         reports_to: string | null
+        team_lead: boolean
         created_at: string
       }>
       verticals: Table<{
@@ -83,6 +86,7 @@ export type Database = {
         name: string
         slug: string
         brand_name: string | null
+        relationship_label: string
         settings: Json
         position: number
         created_at: string
@@ -154,9 +158,126 @@ export type Database = {
         state: string
         sign_in_email: string | null
         intake: Json
+        routing: Json
+        route_id: string | null
+        signing_template_id: string | null
         created_by: string | null
         created_at: string
         updated_at: string
+      }>
+      routes: Table<{
+        id: string
+        organization_id: string
+        vertical_id: string
+        name: string
+        priority: number
+        match_mode: string
+        enabled: boolean
+        created_at: string
+      }>
+      route_rules: Table<{
+        id: string
+        organization_id: string
+        route_id: string
+        key: string
+        value: Json
+        position: number
+      }>
+      route_templates: Table<{
+        route_id: string
+        template_id: string
+        organization_id: string
+        priority: number
+        match_mode: string
+      }>
+      route_template_rules: Table<{
+        id: string
+        organization_id: string
+        route_id: string
+        template_id: string
+        key: string
+        value: Json
+        position: number
+      }>
+      account_addresses: Table<{
+        id: string
+        organization_id: string
+        account_id: string | null
+        draft_id: string | null
+        field_key: string
+        address_line_1: string
+        address_line_2: string
+        city: string
+        state: string
+        postal_code: string
+        country_code: string
+        latitude: number | null
+        longitude: number | null
+        geocoding_provider: string | null
+        geocoding_precision: string | null
+        geocoding_status: string
+        geocoded_at: string | null
+        address_generation: number
+        created_at: string
+        updated_at: string
+      }>
+      account_relationships: Table<{
+        id: string
+        organization_id: string
+        vertical_id: string
+        label: string
+        role: string
+        position: number
+        created_at: string
+      }>
+      account_groups: Table<{
+        id: string
+        organization_id: string
+        vertical_id: string
+        created_at: string
+      }>
+      profile_identifiers: Table<{
+        id: string
+        organization_id: string
+        vertical_id: string
+        profile_id: string
+        value: string
+        kind: string
+        created_at: string
+      }>
+      api_keys: Table<{
+        id: string
+        organization_id: string
+        vertical_id: string
+        name: string
+        key_prefix: string
+        key_hash: string
+        master: boolean
+        actor_mode: string
+        scopes: string[]
+        created_by: string | null
+        created_at: string
+      }>
+      api_idempotency_keys: Table<{
+        key_id: string
+        idempotency_key: string
+        request_hash: string
+        status_code: number
+        response: Json
+        created_at: string
+      }>
+      api_key_profiles: Table<{
+        key_id: string
+        profile_id: string
+      }>
+      account_group_members: Table<{
+        id: string
+        organization_id: string
+        group_id: string
+        account_id: string
+        role: string
+        relationship_id: string | null
+        created_at: string
       }>
       files: Table<{
         id: string
@@ -204,6 +325,35 @@ export type Database = {
         position: number
         created_at: string
       }>
+      external_sync_profiles: Table<{
+        id: string
+        organization_id: string
+        vertical_id: string
+        name: string
+        enabled: boolean
+        method: string
+        url_template: string
+        content_type: string
+        timeout_ms: number
+        headers: Json
+        query: Json
+        body_template: string
+        auth_type: string
+        auth_key_name: string
+        auth_username: string
+        credentials_ciphertext: string | null
+        extractors: Json
+        mappings: Json
+        position: number
+        created_at: string
+      }>
+      external_sync_links: Table<{
+        profile_id: string
+        account_id: string
+        organization_id: string
+        external_id: string
+        updated_at: string
+      }>
       signing_fields: Table<{
         id: string
         organization_id: string
@@ -239,6 +389,7 @@ export type Database = {
         recipient_email: string
         status: string
         delivery_status: string
+        signing_method: string
         archive_status: string
         template_snapshot: Json
         supersedes_request_id: string | null
@@ -323,6 +474,18 @@ export type Database = {
         Args: { ordered_ids: string[] }
         Returns: undefined
       }
+      set_team_model: {
+        Args: { p_model: string }
+        Returns: undefined
+      }
+      open_account_group: {
+        Args: { p_account: string }
+        Returns: string
+      }
+      add_group_account: {
+        Args: { p_source: string; p_relationship: string; p_name: string }
+        Returns: string
+      }
       org_chart_slice: {
         Args: { p_vertical: string }
         Returns: {
@@ -332,6 +495,136 @@ export type Database = {
           sales_tier_id: string | null
           reports_to: string | null
         }[]
+      }
+      api_list_fields: {
+        Args: { p_key_id: string; p_identifier: string; p_shape: string }
+        Returns: Json
+      }
+      api_list_statuses: {
+        Args: { p_key_id: string; p_identifier: string }
+        Returns: Json
+      }
+      api_list_assignees: {
+        Args: { p_key_id: string; p_identifier: string }
+        Returns: Json
+      }
+      api_list_accounts: {
+        Args: {
+          p_key_id: string
+          p_identifier: string
+          p_limit: number
+          p_cursor: string | null
+          p_status_id: string | null
+          p_assignee_id: string | null
+        }
+        Returns: Json
+      }
+      api_get_account: {
+        Args: { p_key_id: string; p_identifier: string; p_account_id: string }
+        Returns: Json
+      }
+      api_form_access: {
+        Args: { p_key_id: string; p_identifier: string; p_account: string }
+        Returns: Json
+      }
+      api_form_save: {
+        Args: {
+          p_key_id: string
+          p_identifier: string
+          p_account: string
+          p_fields: Json
+          p_addresses: Json
+        }
+        Returns: Json
+      }
+      api_form_sync_context: {
+        Args: { p_key_id: string; p_identifier: string; p_account: string }
+        Returns: Json
+      }
+      api_create_account: {
+        Args: {
+          p_key_id: string
+          p_identifier: string
+          p_idempotency_key: string
+          p_body: Json
+        }
+        Returns: Json
+      }
+      api_update_account: {
+        Args: {
+          p_key_id: string
+          p_identifier: string
+          p_account_id: string
+          p_if_match: string | null
+          p_body: Json
+        }
+        Returns: Json
+      }
+      api_list_signing_templates: {
+        Args: { p_key_id: string; p_identifier: string }
+        Returns: Json
+      }
+      api_list_signature_requests: {
+        Args: { p_key_id: string; p_identifier: string; p_account: string }
+        Returns: Json
+      }
+      api_get_signature_request: {
+        Args: { p_key_id: string; p_identifier: string; p_request: string }
+        Returns: Json
+      }
+      api_prepare_signature_release: {
+        Args: {
+          p_key_id: string
+          p_identifier: string
+          p_idempotency_key: string
+          p_account: string
+          p_template: string
+          p_method: string
+        }
+        Returns: Json
+      }
+      api_begin_signature_request: {
+        Args: {
+          p_key_id: string
+          p_identifier: string
+          p_idempotency_key: string
+          p_account: string
+          p_template: string
+          p_method: string
+          p_snapshot: Json
+        }
+        Returns: Json
+      }
+      api_finish_signature_request: {
+        Args: {
+          p_key_id: string
+          p_identifier: string
+          p_idempotency_key: string
+          p_account: string
+          p_template: string
+          p_method: string
+          p_request: string
+          p_ok: boolean
+          p_external_id: string | null
+          p_metadata: Json
+          p_error: string | null
+          p_signing_url: string | null
+        }
+        Returns: Json
+      }
+      api_prepare_signature_resend: {
+        Args: { p_key_id: string; p_identifier: string; p_request: string }
+        Returns: Json
+      }
+      api_finish_signature_resend: {
+        Args: {
+          p_key_id: string
+          p_identifier: string
+          p_request: string
+          p_ok: boolean
+          p_error: string | null
+        }
+        Returns: Json
       }
     }
     Enums: {

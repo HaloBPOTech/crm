@@ -139,12 +139,16 @@ export function OrgChart({
   people,
   lockedVerticalId,
   description = "Each line is who that person reports to. Color is their sales tier.",
+  embedded = false,
+  emptyLabel = "No salespeople on this vertical yet.",
 }: {
   verticals: Vertical[]
   tiers: Tier[]
   people: Person[]
   lockedVerticalId?: string
   description?: string
+  embedded?: boolean
+  emptyLabel?: string
 }) {
   const { resolvedTheme } = useTheme()
   const [pickedId, setPickedId] = useState(verticals[0]?.id ?? "")
@@ -155,34 +159,40 @@ export function OrgChart({
   )
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
-            Org chart
-            {description ? <InfoNote>{description}</InfoNote> : null}
-          </h1>
-        </div>
-        {!lockedVerticalId && verticals.length > 0 ? (
-          <div className="w-full sm:w-56">
-            <ChoiceSelect
-              value={verticalId}
-              onChange={setPickedId}
-              placeholder="Vertical"
-              options={verticals.map((vertical) => ({
-                value: vertical.id,
-                label: vertical.name,
-              }))}
-            />
+    <div className={embedded ? "" : "space-y-4"}>
+      {embedded ? null : (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="flex items-center gap-1.5 text-2xl font-semibold tracking-tight">
+              Org chart
+              {description ? <InfoNote>{description}</InfoNote> : null}
+            </h1>
           </div>
-        ) : null}
-      </div>
-      <div className="h-[calc(100vh-14rem)] min-h-[480px] overflow-hidden rounded-xl border bg-background">
+          {!lockedVerticalId && verticals.length > 0 ? (
+            <div className="w-full sm:w-56">
+              <ChoiceSelect
+                value={verticalId}
+                onChange={setPickedId}
+                placeholder="Vertical"
+                options={verticals.map((vertical) => ({
+                  value: vertical.id,
+                  label: vertical.name,
+                }))}
+              />
+            </div>
+          ) : null}
+        </div>
+      )}
+      <div
+        className={
+          embedded
+            ? "h-[32rem] overflow-hidden rounded-xl border bg-background"
+            : "h-[calc(100vh-14rem)] min-h-[480px] overflow-hidden rounded-xl border bg-background"
+        }
+      >
         {verticals.length === 0 || nodes.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
-            {verticals.length === 0
-              ? "There are no verticals yet."
-              : "No salespeople on this vertical yet."}
+            {verticals.length === 0 ? "There are no verticals yet." : emptyLabel}
           </p>
         ) : (
           <ReactFlow

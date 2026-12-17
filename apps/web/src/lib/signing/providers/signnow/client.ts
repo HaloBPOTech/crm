@@ -276,6 +276,7 @@ export class SignNowClient {
     recipientName?: string
     clientUserId?: string
     webhookUrl?: string
+    mode?: "portal" | "email"
     documents: SignNowDocumentInput[]
   }) {
     const created: SignNowSentDocument[] = []
@@ -298,14 +299,24 @@ export class SignNowClient {
         created.map((document) => document.externalDocumentId),
       )
       groupId = group.id
+      const documents = created.map((document) => ({
+        id: document.externalDocumentId,
+        role: roleFor(document.externalTemplateId, input.documents),
+      }))
+      if (input.mode === "email") {
+        await this.createEmailInvite({
+          groupId: group.id,
+          email: input.recipientEmail,
+          subject: input.groupName,
+          documents,
+        })
+        return { externalId: group.id, signingUrl: "", documents: created }
+      }
       const embeddedInviteId = await this.createEmbeddedInvite({
         groupId: group.id,
         email: input.recipientEmail,
         name: input.recipientName,
-        documents: created.map((document) => ({
-          id: document.externalDocumentId,
-          role: roleFor(document.externalTemplateId, input.documents),
-        })),
+        documents,
       })
       return { externalId: group.id, signingUrl: "", embeddedInviteId, documents: created }
     } catch (error) {
@@ -346,6 +357,27 @@ export class SignNowClient {
     }
     const link = await this.embeddedLink(input.groupId, embeddedInviteId, input.email)
     return { embeddedInviteId, link }
+  }
+
+  async useEmailInvite(input: {
+    groupId: string
+    embeddedInviteId: string | null
+    email: string
+    subject: string
+    documents: { id: string; role: string }[]
+  }) {
+    if (input.documents.length === 0) throw new Error("This agreement has no documents to sign.")
+    await this.cancelEmbeddedInvites(input.groupId)
+    const group = await this.group(input.groupId)
+    if (group.inviteId && (group.state === "pending" || group.state === "created")) {
+      await this.cancelFieldInvite(input.groupId, group.inviteId)
+    }
+    await this.createEmailInvite({
+      groupId: input.groupId,
+      email: input.email,
+      subject: input.subject,
+      documents: input.documents,
+    })
   }
 
   async recoverSigningUrl(groupId: string) {
@@ -409,6 +441,47 @@ export class SignNowClient {
     const body = (await response.json()) as { id?: string }
     if (!body.id) throw new Error("SignNow did not return a document group id.")
     return { id: body.id }
+  }
+
+  private async createEmailInvite(input: {
+    groupId: string
+    email: string
+    subject: string
+    documents: { id: string; role: string }[]
+  }) {
+    const response = await this.request(`/documentgroup/${input.groupId}/groupinvite`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        invite_steps: [
+          {
+            order: 1,
+            invite_emails: [
+              {
+                email: input.email,
+                subject: input.subject.slice(0, 100) || "Please sign",
+                message: "Review the agreement and add your signature.",
+              },
+            ],
+            invite_actions: input.documents.map((document) => ({
+              email: input.email,
+              role_name: document.role || "Recipient 1",
+              action: "sign",
+              document_id: document.id,
+            })),
+          },
+        ],
+      }),
+    })
+    if (!response.ok) throw new Error(await readError(response))
+  }
+
+  private async cancelEmbeddedInvites(groupId: string) {
+    const response = await this.request(`/v2/document-groups/${groupId}/embedded-invites`, {
+      method: "DELETE",
+    })
+    if (response.ok || response.status === 404) return
+    throw new Error(await readError(response))
   }
 
   private async createEmbeddedInvite(input: {

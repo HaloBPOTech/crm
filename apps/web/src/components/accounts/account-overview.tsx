@@ -2,8 +2,10 @@
 
 import { Children, type ReactNode } from "react"
 import type { SignatureRequestRow } from "@/components/accounts/signatures-panel"
+import { LocationMap } from "@/components/accounts/location-map"
 import { effectiveMin, type AccountMediaFile, type DefinedMedia, type FileAssignment } from "@/lib/media"
 import { chargeStatusLabel, formatDollars, formatDueOn, type AccountCharge } from "@/lib/payments/money"
+import { signingMethodLabel } from "@/lib/signing/method"
 
 type SectionProgress = { id: string; title: string; percent: number }
 
@@ -11,7 +13,9 @@ function agreementState(request: SignatureRequestRow | null) {
   if (!request || request.status === "flushed" || request.status === "superseded") return "Not released"
   if (request.status === "signed") return "Signed"
   if (request.status === "failed") return "Failed"
-  if (request.status === "pending" || request.status === "creating") return "Awaiting signature"
+  if (request.status === "pending" || request.status === "creating") {
+    return `Awaiting signature · ${signingMethodLabel(request.signingMethod)}`
+  }
   return "Not released"
 }
 
@@ -35,6 +39,7 @@ export function AccountOverview({
   requests,
   signInEmail,
   charges,
+  places,
   onOpenIntake,
   onOpenDocuments,
   onOpenSignatures,
@@ -51,6 +56,13 @@ export function AccountOverview({
   requests: SignatureRequestRow[]
   signInEmail: string | null
   charges: AccountCharge[]
+  places?: {
+    id: string
+    label: string
+    latitude: number | null
+    longitude: number | null
+    precision: string | null
+  }[]
   onOpenIntake: (sectionId?: string) => void
   onOpenDocuments: () => void
   onOpenSignatures: () => void
@@ -152,6 +164,13 @@ export function AccountOverview({
         />
       </div>
 
+      {places && places.length > 0 ? (
+        <section className="space-y-3 rounded-xl border bg-card p-4">
+          <h2 className="text-sm font-medium">Location</h2>
+          <LocationMap places={places} />
+        </section>
+      ) : null}
+
       <SummaryList title="Intake" empty="No intake sections yet.">
         {sections.map((section) => (
           <SummaryRow
@@ -222,7 +241,7 @@ export function AccountOverview({
 
 function agreementValue(agreements: { state: string }[]) {
   if (agreements.length === 0) return "None"
-  const awaiting = agreements.filter((agreement) => agreement.state === "Awaiting signature").length
+  const awaiting = agreements.filter((agreement) => agreement.state.startsWith("Awaiting signature")).length
   if (awaiting > 0) return String(awaiting)
   const signed = agreements.filter((agreement) => agreement.state === "Signed").length
   if (signed > 0) return String(signed)
@@ -233,7 +252,7 @@ function agreementValue(agreements: { state: string }[]) {
 
 function agreementDetail(agreements: { state: string }[]) {
   if (agreements.length === 0) return "None"
-  const awaiting = agreements.filter((agreement) => agreement.state === "Awaiting signature").length
+  const awaiting = agreements.filter((agreement) => agreement.state.startsWith("Awaiting signature")).length
   const signed = agreements.filter((agreement) => agreement.state === "Signed").length
   const failed = agreements.filter((agreement) => agreement.state === "Failed").length
   const waiting = agreements.filter((agreement) => agreement.state === "Not released").length

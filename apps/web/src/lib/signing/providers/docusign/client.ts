@@ -78,6 +78,7 @@ export class DocuSignClient {
     recipientName?: string
     clientUserId?: string
     webhookUrl?: string
+    mode?: "portal" | "email"
     documents: { externalTemplateId: string; documentName: string; roleName: string; fields: ResolvedField[] }[]
   }) {
     const document = input.documents[0]
@@ -85,27 +86,25 @@ export class DocuSignClient {
       throw new Error("A template uses one DocuSign template.")
     }
     const recipientName = input.recipientName?.trim() || input.recipientEmail
+    const role: Record<string, unknown> = {
+      roleName: document.roleName,
+      name: recipientName,
+      email: input.recipientEmail,
+    }
+    if (input.mode !== "email" && input.clientUserId) role.clientUserId = input.clientUserId
+    if (document.fields.length > 0) {
+      role.tabs = {
+        textTabs: document.fields.map((field) => ({
+          tabLabel: field.field_name,
+          value: field.prefilled_text,
+        })),
+      }
+    }
     const body: Record<string, unknown> = {
       status: "sent",
       templateId: document.externalTemplateId,
       emailSubject: input.groupName.slice(0, 100),
-      templateRoles: [
-        {
-          roleName: document.roleName,
-          name: recipientName,
-          email: input.recipientEmail,
-          clientUserId: input.clientUserId,
-          tabs:
-            document.fields.length > 0
-              ? {
-                  textTabs: document.fields.map((field) => ({
-                    tabLabel: field.field_name,
-                    value: field.prefilled_text,
-                  })),
-                }
-              : undefined,
-        },
-      ],
+      templateRoles: [role],
     }
     if (input.webhookUrl?.startsWith("https://")) {
       body.eventNotification = {
@@ -155,6 +154,19 @@ export class DocuSignClient {
     return url
   }
 
+  async useEmbeddedSigner(envelopeId: string, clientUserId: string) {
+    const signer = await this.firstSigner(envelopeId)
+    if (signer.clientUserId === clientUserId) return
+    await this.putRecipients(envelopeId, [{ recipientId: signer.recipientId, clientUserId }], false)
+  }
+
+  async resendEmailInvite(envelopeId: string) {
+    const signer = await this.firstSigner(envelopeId)
+    const update: Record<string, string> = { recipientId: signer.recipientId }
+    if (signer.clientUserId) update.clientUserId = ""
+    await this.putRecipients(envelopeId, [update], true)
+  }
+
   async status(envelopeId: string) {
     const body = await this.get(`/v2.1/accounts/${this.accountId()}/envelopes/${envelopeId}`)
     const state = typeof body.status === "string" ? body.status : ""
@@ -199,6 +211,44 @@ export class DocuSignClient {
     const response = await this.request(path)
     if (!response.ok) throw new Error(await readError(response))
     return (await response.json()) as Record<string, unknown>
+  }
+
+  private async firstSigner(envelopeId: string) {
+    const body = await this.get(`/v2.1/accounts/${this.accountId()}/envelopes/${envelopeId}/recipients`)
+    const signers = body.signers
+    if (!Array.isArray(signers) || signers.length === 0) {
+      throw new Error("DocuSign has no signer on this envelope.")
+    }
+    const signer = signers[0] as { recipientId?: unknown; clientUserId?: unknown }
+    if (typeof signer.recipientId !== "string" || !signer.recipientId) {
+      throw new Error("DocuSign has no signer on this envelope.")
+    }
+    return {
+      recipientId: signer.recipientId,
+      clientUserId: typeof signer.clientUserId === "string" ? signer.clientUserId : "",
+    }
+  }
+
+  private async putRecipients(
+    envelopeId: string,
+    signers: Record<string, string>[],
+    resend: boolean,
+  ) {
+    const query = resend ? "?resend_envelope=true" : ""
+    const response = await this.request(
+      `/v2.1/accounts/${this.accountId()}/envelopes/${envelopeId}/recipients${query}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ signers }),
+      },
+    )
+    if (!response.ok) throw new Error(await readError(response))
+    const body = (await response.json()) as {
+      recipientUpdateResults?: { errorDetails?: { message?: string } }[]
+    }
+    const failed = body.recipientUpdateResults?.find((result) => result.errorDetails?.message)
+    if (failed?.errorDetails?.message) throw new Error(failed.errorDetails.message)
   }
 
   private async post(path: string, body: unknown) {
